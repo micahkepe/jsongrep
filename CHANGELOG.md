@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Fix first set computation in NDA so that `?` or `*` on a multi-step group at
+  the start of a query gives the correct matches.
+
 ## [0.10.0] - 2026-08-27
 
 ### Added
