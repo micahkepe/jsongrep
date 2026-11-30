@@ -631,8 +631,6 @@ fn run(mut args: Args) -> Result<bool> {
     Ok(matched)
 }
 
-/// Detect a format from the file extension, else use `JSON` or the explicit
-/// format if given.
 /// Writes the `--count` line for one input.
 fn write_count<W: Write>(
     writer: &mut W,
@@ -678,6 +676,8 @@ fn write_file_heading<W: Write>(
     Ok(())
 }
 
+/// Detect a format from the file extension, else use `JSON` or the explicit
+/// format if given.
 fn detect_format(path: Option<&PathBuf>, explicit: Format) -> Format {
     // Use explicit if user overrode the default.
     if !matches!(explicit, Format::Auto) {
