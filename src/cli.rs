@@ -5,9 +5,7 @@ use colored::Colorize;
 use memmap2::{Mmap, MmapOptions};
 use serde_json_borrow::Value;
 use std::fs::OpenOptions;
-use std::io::{
-    self, BufRead as _, BufReader, ErrorKind, IsTerminal as _, Read, Write,
-};
+use std::io::{self, BufRead, ErrorKind, IsTerminal as _, Read, Write};
 use std::ops::ControlFlow;
 use std::path::PathBuf;
 
@@ -336,7 +334,8 @@ where
 ///
 /// `out` is flushed before every read that may block, that is whenever the
 /// reader has no complete line buffered, so matches show up before a pipe
-/// that is still open sends more lines.
+/// that is still open sends more lines. The reader is expected to buffer by
+/// itself, such as a locked [`io::Stdin`] or a [`std::io::BufReader`].
 /// Return [`ControlFlow::Break`] from `visit` to stop reading.
 ///
 /// # Errors
@@ -345,32 +344,25 @@ where
 /// UTF-8 or JSON (matches from earlier lines have already been passed to
 /// `visit` by then), if flushing `out` fails, or if `visit` returns one.
 pub fn for_each_jsonl_match<R, W, F>(
-    reader: &mut BufReader<R>,
+    reader: &mut R,
     dfa: &QueryDFA,
     out: &mut W,
     mut visit: F,
 ) -> Result<()>
 where
-    R: Read,
+    R: BufRead,
     W: Write,
     F: for<'a> FnMut(&mut W, JSONPointer<'a>) -> Result<ControlFlow<()>>,
 {
     let mut line = Vec::new();
+    // Whether the reader already holds the whole next line.
+    let mut line_buffered = false;
     let mut path = Vec::new();
     let mut line_number = 0usize;
     let mut index = 0usize;
     loop {
-        // Reading the next line may block, so flush the matches printed
-        // so far unless that line is already buffered in full.
-        if !reader.buffer().contains(&b'\n') {
-            out.flush()?;
-        }
         line.clear();
-        if reader
-            .read_until(b'\n', &mut line)
-            .context("Failed to read JSONL input")?
-            == 0
-        {
+        if !read_line(reader, &mut line, &mut line_buffered, out)? {
             return Ok(());
         }
         line_number += 1;
@@ -408,6 +400,40 @@ where
         if let ControlFlow::Break(result) = flow {
             return result;
         }
+    }
+}
+
+/// Reads the next line, newline included, into `line`. Returns `false` at the
+/// end of the input.
+///
+/// Waiting for more input can block, so `out` is flushed first unless the
+/// bytes `reader` has buffered already hold the whole line. `line_buffered`
+/// tells whether they did after the previous call, and is updated.
+fn read_line<R: BufRead, W: Write>(
+    reader: &mut R,
+    line: &mut Vec<u8>,
+    line_buffered: &mut bool,
+    out: &mut W,
+) -> Result<bool> {
+    loop {
+        if !*line_buffered {
+            out.flush()?;
+        }
+        let buffered =
+            reader.fill_buf().context("Failed to read JSONL input")?;
+        if buffered.is_empty() {
+            return Ok(!line.is_empty());
+        }
+        if let Some(end) = buffered.iter().position(|&byte| byte == b'\n') {
+            line.extend_from_slice(&buffered[..=end]);
+            *line_buffered = buffered[end + 1..].contains(&b'\n');
+            reader.consume(end + 1);
+            return Ok(true);
+        }
+        line.extend_from_slice(buffered);
+        let len = buffered.len();
+        reader.consume(len);
+        *line_buffered = false;
     }
 }
 
@@ -619,6 +645,7 @@ fn write_colored_json<W: Write>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::BufReader;
 
     /// A writer that always fails with the given [`ErrorKind`].
     struct FailingWriter(ErrorKind);
@@ -848,32 +875,36 @@ mod tests {
             }
         }
 
-        let log = Log::default();
         let dfa = QueryDFA::from_query_str("[*].id").unwrap();
-        // The first read brings a whole matching line and the start of the
-        // next one, so reading the rest of that line would wait on a pipe.
-        let mut reader = BufReader::new(Chunks(
+        // Either the first read brings a whole matching line and the start of
+        // the next one, or it brings just the whole line. Reading the rest
+        // of the next line would wait on a pipe in both cases.
+        let chunkings: [Vec<&'static [u8]>; 2] = [
             vec![b"{\"id\": 1}\n{\"id\"", b": 2}\n"],
-            Rc::clone(&log),
-        ));
-        let mut out = Output(Rc::clone(&log));
-        for_each_jsonl_match(&mut reader, &dfa, &mut out, |out, _| {
-            out.write_all(b"match")?;
-            Ok(ControlFlow::Continue(()))
-        })
-        .unwrap();
-        let log = log.borrow();
-        let first_write = log.iter().position(|&e| e == "write").unwrap();
-        let second_read = log
-            .iter()
-            .enumerate()
-            .filter(|&(_, &e)| e == "read")
-            .nth(1)
-            .unwrap()
-            .0;
-        assert!(
-            log[first_write..second_read].contains(&"flush"),
-            "the first match must be flushed before the second read: {log:?}"
-        );
+            vec![b"{\"id\": 1}\n", b"{\"id\": 2}\n"],
+        ];
+        for chunks in chunkings {
+            let log = Log::default();
+            let mut reader = BufReader::new(Chunks(chunks, Rc::clone(&log)));
+            let mut out = Output(Rc::clone(&log));
+            for_each_jsonl_match(&mut reader, &dfa, &mut out, |out, _| {
+                out.write_all(b"match")?;
+                Ok(ControlFlow::Continue(()))
+            })
+            .unwrap();
+            let log = log.borrow();
+            let first_write = log.iter().position(|&e| e == "write").unwrap();
+            let second_read = log
+                .iter()
+                .enumerate()
+                .filter(|&(_, &e)| e == "read")
+                .nth(1)
+                .unwrap()
+                .0;
+            assert!(
+                log[first_write..second_read].contains(&"flush"),
+                "the first match must be flushed before the second read: {log:?}"
+            );
+        }
     }
 }

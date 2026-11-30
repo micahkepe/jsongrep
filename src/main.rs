@@ -12,7 +12,8 @@ use std::{
     collections::HashSet,
     fs::File,
     io::{
-        self, BufReader, BufWriter, ErrorKind, IsTerminal as _, Write, stdout,
+        self, BufRead, BufReader, BufWriter, ErrorKind, IsTerminal as _, Write,
+        stdout,
     },
     ops::ControlFlow,
     path::PathBuf,
@@ -444,18 +445,19 @@ fn run(mut args: Args) -> Result<bool> {
                     let mut found = 0usize;
                     let mut printed_name = false;
                     let file_result = (|| -> Result<()> {
-                        let source: Box<dyn io::Read> = match &input {
-                            None => Box::new(io::stdin()),
-                            Some(path) => Box::new(
+                        // Stdin is buffered already, so it is locked and read
+                        // as it is rather than wrapped in a `BufReader`.
+                        let mut reader: Box<dyn BufRead> = match &input {
+                            None => Box::new(io::stdin().lock()),
+                            Some(path) => Box::new(BufReader::new(
                                 File::open(path).with_context(|| {
                                     format!(
                                         "Failed to open file {}",
                                         path.display()
                                     )
                                 })?,
-                            ),
+                            )),
                         };
-                        let mut reader = BufReader::new(source);
                         for_each_jsonl_match(
                             &mut reader,
                             &dfa,
