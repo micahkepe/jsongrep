@@ -419,18 +419,10 @@ fn run(mut args: Args) -> Result<bool> {
                     |p| p.display().to_string(),
                 );
 
-                // `-m 0` can't match anything, so the input isn't read or
-                // parsed at all.
+                // `-m 0` can't match anything, so the input isn't opened,
+                // read or parsed, and nothing is printed, as in grep and
+                // ripgrep.
                 if args.max_count == Some(0) {
-                    if args.count {
-                        write_count(
-                            &mut writer,
-                            &name,
-                            0,
-                            multi,
-                            args.porcelain,
-                        )?;
-                    }
                     continue;
                 }
 

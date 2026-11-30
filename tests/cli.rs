@@ -689,32 +689,33 @@ mod tests {
     }
 
     #[test]
-    fn max_count_zero_counts_zero_without_parsing() {
-        // Neither input is valid, so parsing either one would fail.
+    fn max_count_zero_prints_nothing_and_skips_inputs() {
+        // The first input is not valid and the second does not exist, so
+        // opening or parsing either one would fail.
         let dir = tempfile::tempdir().expect("tempdir");
-        let a = dir.path().join("a.json");
-        let b = dir.path().join("b.jsonl");
-        std::fs::write(&a, "not json").unwrap();
-        std::fs::write(&b, "{\"id\": oops}\n").unwrap();
-        let (a, b) = (a.to_str().unwrap(), b.to_str().unwrap());
+        let a = dir.path().join("a.jsonl");
+        let missing = dir.path().join("missing.jsonl");
+        std::fs::write(
+            &a,
+            "{\"id\": oops}
+",
+        )
+        .unwrap();
+        let (a, missing) = (a.to_str().unwrap(), missing.to_str().unwrap());
 
-        let assert =
-            run_main(&["id", a, b, "-m", "0", "--count", "--porcelain"])
-                .code(1);
-        let output = String::from_utf8(assert.get_output().stdout.clone())
-            .expect("Invalid UTF-8 output");
-        assert_eq!(output, format!("{a}:0\n{b}:0\n"));
+        for extra in [&[][..], &["--count"][..]] {
+            let mut args = vec!["id", a, missing, "-m", "0", "--porcelain"];
+            args.extend(extra);
+            run_main(&args).code(1).stdout("").stderr("");
+        }
 
         let mut cmd =
             Command::cargo_bin("jg").expect("Failed to find main binary");
-        let assert = cmd
-            .args(["id", "-m", "0", "--count", "--porcelain"])
+        cmd.args(["id", "-m", "0", "--count", "--porcelain"])
             .write_stdin("not json")
             .assert()
-            .code(1);
-        let output = String::from_utf8(assert.get_output().stdout.clone())
-            .expect("Invalid UTF-8 output");
-        assert_eq!(output, "0\n");
+            .code(1)
+            .stdout("");
     }
 
     // ==============================================================================
