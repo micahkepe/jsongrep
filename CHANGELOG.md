@@ -12,6 +12,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fix first set computation in NDA so that `?` or `*` on a multi-step group at
   the start of a query gives the correct matches.
 
+### Changed
+
+- JSONL input is searched one line at a time, and matches are printed as soon
+  as their line has been read, so `tail -f app.log.jsonl | jg -f jsonl
+  '[*].error'` works. `-q`, `-l` and `-m N` stop reading once they are
+  satisfied. If a line is malformed, matches from the lines before it are
+  printed before the error. Queries that match the whole array (such as `''`)
+  and `--depth` still read all of the input first.
+- `-m 0` no longer opens, reads or parses its inputs, since nothing can match,
+  and it prints nothing, also with `--count`, as grep and ripgrep do.
+
 ## [0.10.0] - 2026-08-27
 
 ### Added
