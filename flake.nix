@@ -6,6 +6,11 @@
 
     crane.url = "github:ipetkov/crane";
 
+    rust-overlay = {
+      url = "github:oxalica/rust-overlay";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+
     alejandra.url = "github:kamadorueda/alejandra/4.0.0";
     alejandra.inputs.nixpkgs.follows = "nixpkgs";
   };
@@ -26,6 +31,7 @@
             inherit system;
             pkgs = import inputs.nixpkgs {
               inherit system;
+              overlays = [inputs.rust-overlay.overlays.default];
             };
           }
       );
@@ -42,10 +48,9 @@
         default = pkgs.mkShellNoCC {
           inputsFrom = [self.packages.${system}.default];
           packages = [
+            (pkgs.rust-bin.fromRustupToolchainFile ./rust-toolchain.toml)
             self.formatter.${system}
             pkgs.just
-            pkgs.clippy
-            pkgs.rust-analyzer
             pkgs.cargo-nextest
           ];
         };
@@ -56,7 +61,9 @@
       pkgs,
       system,
     }: let
-      craneLib = inputs.crane.mkLib pkgs;
+      craneLib = (inputs.crane.mkLib pkgs).overrideToolchain (
+        p: p.rust-bin.fromRustupToolchainFile ./rust-toolchain.toml
+      );
 
       src = lib.fileset.toSource {
         root = ./.;
