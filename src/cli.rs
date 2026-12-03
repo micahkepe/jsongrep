@@ -52,6 +52,28 @@ enum Input {
     File(Mmap),
 }
 
+/// TOML dates and times reach serde as `{"$__toml_private_datetime": "..."}`;
+/// replace each such object with its string.
+#[cfg(feature = "toml")]
+fn unwrap_toml_datetimes(value: &mut serde_json::Value) {
+    match value {
+        serde_json::Value::Object(map) => {
+            if map.len() == 1
+                && let Some(serde_json::Value::String(datetime)) =
+                    map.get("$__toml_private_datetime")
+            {
+                *value = serde_json::Value::String(datetime.clone());
+                return;
+            }
+            map.values_mut().for_each(unwrap_toml_datetimes);
+        }
+        serde_json::Value::Array(items) => {
+            items.iter_mut().for_each(unwrap_toml_datetimes);
+        }
+        _ => {}
+    }
+}
+
 impl Input {
     fn to_str(&self) -> Result<&str, std::str::Utf8Error> {
         str::from_utf8(self.to_bytes())
@@ -89,8 +111,9 @@ impl Input {
                 let text = self.to_str().map_err(|_| {
                     anyhow::anyhow!("TOML input is not valid UTF-8")
                 })?;
-                let value: serde_json::Value =
+                let mut value: serde_json::Value =
                     toml::from_str(text).context("parse TOML input")?;
+                unwrap_toml_datetimes(&mut value);
                 serde_json::to_string(&value).context("serialize TOML as JSON")
             }
             #[cfg(not(feature = "toml"))]
