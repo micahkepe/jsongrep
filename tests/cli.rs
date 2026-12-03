@@ -1171,6 +1171,29 @@ mod tests {
     // ---------- YAML ----------
 
     #[test]
+    fn yaml_merge_keys_are_applied() {
+        let f = temp_file_with(
+            ".yaml",
+            b"base: &b\n  host: x\n  port: 80\nprod:\n  <<: *b\n  port: 443\n",
+        );
+        let path = f.path().to_str().expect("path").to_string();
+
+        let output = run_main(&["prod.host", &path, "--no-path", "--compact"])
+            .success()
+            .get_output()
+            .stdout
+            .clone();
+        assert_eq!(String::from_utf8(output).expect("utf8").trim(), "\"x\"");
+
+        let output = run_main(&["prod.port", &path, "--no-path", "--compact"])
+            .success()
+            .get_output()
+            .stdout
+            .clone();
+        assert_eq!(String::from_utf8(output).expect("utf8").trim(), "443");
+    }
+
+    #[test]
     fn yaml_scalar_field() {
         let output = query_output(&[
             "age",
