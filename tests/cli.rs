@@ -1227,6 +1227,26 @@ mod tests {
     // ---------- TOML ----------
 
     #[test]
+    fn toml_datetimes_are_strings() {
+        let f = temp_file_with(
+            ".toml",
+            b"when = 2026-03-01T10:00:00Z\nday = 2026-03-01\nat = 07:32:00\n",
+        );
+        let path = f.path().to_str().expect("path").to_string();
+
+        let output = run_main(&["*", &path, "--no-path", "--compact"])
+            .success()
+            .get_output()
+            .stdout
+            .clone();
+        let output = String::from_utf8(output).expect("Invalid UTF-8 output");
+        assert_eq!(
+            output.lines().collect::<Vec<_>>(),
+            vec!["\"2026-03-01T10:00:00Z\"", "\"2026-03-01\"", "\"07:32:00\""]
+        );
+    }
+
+    #[test]
     fn toml_scalar_field() {
         let output = query_output(&[
             "age",
