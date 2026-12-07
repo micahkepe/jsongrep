@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `QueryDFASet` compiles several queries into one DFA and reports which of
+  them matched each value, through `find`, `find_limited`, `for_each_match`,
+  `count_per_query`, `count_per_query_limited` and `matching_queries`. It has
+  the same constructors as `QueryDFA`, including the bounded ones, and the
+  state budget applies to the combined automaton.
+
 ### Fixed
 
 - Fix first set computation in NDA so that `?` or `*` on a multi-step group at
