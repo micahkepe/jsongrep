@@ -534,6 +534,18 @@ let dfa = QueryDFA::from_query_str("users[*].name")?;
 let results = dfa.find(&json);
 ```
 
+Run several queries in one pass and learn which of them matched each value:
+
+```rust
+use jsongrep::query::QueryDFASet;
+
+let set = QueryDFASet::from_query_strs(&["users[*].name", "users[*].*"])?;
+for m in set.find(&json) {
+    // `m.queries` holds the indices of the matching queries, e.g. [0, 1]
+    println!("{:?}: {} (queries {:?})", m.pointer.path, m.pointer.value, m.queries);
+}
+```
+
 Build queries programmatically with `QueryBuilder`:
 
 ```rust
