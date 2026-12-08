@@ -11,6 +11,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Fix first set computation in NDA so that `?` or `*` on a multi-step group at
   the start of a query gives the correct matches.
+- Apply YAML merge keys (`<<: *b`) in YAML input, so `prod.host` finds a key
+  that comes from the merged mapping instead of it staying under a literal `<<`
+  key. Keys set locally still win over merged ones.
 
 ### Changed
 
