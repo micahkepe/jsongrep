@@ -94,8 +94,15 @@ impl Input {
                 let text = self.to_str().map_err(|_| {
                     anyhow::anyhow!("YAML input is not valid UTF-8")
                 })?;
-                let value: serde_json::Value =
+                let mut value: yaml_serde::Value =
                     yaml_serde::from_str(text).context("parse YAML input")?;
+                // Merge keys (`<<: *defaults`) are only resolved on request.
+                // They come from YAML 1.1 (https://yaml.org/type/merge.html) and
+                // were dropped in 1.2, but docker compose files, .gitlab-ci.yml
+                // and Rails configs still use them.
+                value.apply_merge().context("apply YAML merge keys")?;
+                let value: serde_json::Value = yaml_serde::from_value(value)
+                    .context("convert YAML to JSON")?;
                 serde_json::to_string(&value).context("serialize YAML as JSON")
             }
             #[cfg(not(feature = "yaml"))]
