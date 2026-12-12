@@ -15,14 +15,14 @@ use anyhow::{Context as _, Result};
 use jsongrep::query::{Query, QueryDFA};
 
 pub use args::Args;
-use args::{Commands, Mode};
+use args::Mode;
 use output::WriteOptions;
 use search::{Labels, Searcher};
 
 /// Runs `jg` with its parsed arguments.
 ///
 /// Returns whether the run "matched": `true` for at least one query match
-/// and for the commands that do not search (`generate`, `--files`,
+/// and for the modes that do not search (`--generate`, `--files`,
 /// `--depth`), `false` for a search that found nothing.
 ///
 /// # Errors
@@ -38,8 +38,8 @@ pub fn run(mut args: Args) -> Result<bool> {
         args.compact = true;
     }
 
-    if let Some(Commands::Generate(command)) = args.command.take() {
-        generate::run(command)?;
+    if let Some(kind) = args.generate {
+        generate::run(kind)?;
         return Ok(true);
     }
 

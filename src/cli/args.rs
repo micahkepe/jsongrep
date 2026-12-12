@@ -4,7 +4,7 @@ use std::{ffi::OsString, path::PathBuf};
 
 use anyhow::Result;
 use clap::{
-    ArgAction, Parser, Subcommand,
+    ArgAction, Parser, ValueEnum,
     builder::{
         Styles,
         styling::{AnsiColor, Effects},
@@ -23,6 +23,12 @@ const STYLES: Styles = Styles::styled()
     .valid(AnsiColor::Cyan.on_default().effects(Effects::BOLD))
     .invalid(AnsiColor::Yellow.on_default().effects(Effects::BOLD));
 
+/// The ways to call `jg`, for `--help` and the man page's SYNOPSIS.
+pub const USAGE: &str = "jg [OPTIONS] <QUERY> [FILE]...
+       jg [OPTIONS] --files [PATH]...
+       jg [OPTIONS] --depth [FILE]...
+       jg --generate <KIND>";
+
 /// Query an input JSON document against a jsongrep query.
 #[derive(Parser)]
 #[command(
@@ -32,17 +38,10 @@ const STYLES: Styles = Styles::styled()
     arg_required_else_help = true,
     long_about = None,
     styles = STYLES,
-    disable_help_subcommand = true,
-    override_usage = "jg [OPTIONS] <QUERY> [FILE]...
-       jg [OPTIONS] --files [PATH]...
-       jg [OPTIONS] --depth [FILE]...
-       jg generate <COMMAND>"
+    override_usage = USAGE
 )]
 #[expect(clippy::struct_excessive_bools, reason = "CLI flags.")]
 pub struct Args {
-    /// Optional subcommands.
-    #[command(subcommand)]
-    pub command: Option<Commands>,
     /// The query string (e.g., "**.name"), then the files to search (STDIN
     /// if none).
     ///
@@ -131,28 +130,26 @@ pub struct Args {
     /// Output format (auto-detects from file extension if omitted).
     #[arg(short = 'o', long, default_value = "auto")]
     pub output: Format,
+    /// Write a man page or shell completions to stdout, then exit.
+    #[arg(long, value_name = "KIND", exclusive = true)]
+    pub generate: Option<Generate>,
 }
 
-/// Available subcommands for `jg`.
-#[derive(Subcommand)]
-pub enum Commands {
-    #[command(subcommand)]
-    /// Generate additional documentation and/or completions.
-    Generate(GenerateCommand),
-}
-
-/// Generate shell completions and man page.
-#[derive(Subcommand)]
-pub enum GenerateCommand {
-    /// Generate shell completions for the given shell to stdout.
-    Shell { shell: clap_complete::Shell },
-    /// Generate a man page for jg to output directory if specified, else
-    /// the current directory.
-    Man {
-        /// The output directory to write the man pages.
-        #[clap(short, long)]
-        output_dir: Option<PathBuf>,
-    },
+/// What `--generate` writes.
+#[derive(Clone, Copy, ValueEnum)]
+pub enum Generate {
+    /// The man page, in roff.
+    Man,
+    /// Bash completions.
+    Bash,
+    /// Zsh completions.
+    Zsh,
+    /// Fish completions.
+    Fish,
+    /// `PowerShell` completions.
+    Powershell,
+    /// Elvish completions.
+    Elvish,
 }
 
 /// What a run of `jg` does with its inputs.
@@ -182,9 +179,9 @@ impl Args {
         } else if self.depth {
             Mode::Depth
         } else {
-            let query = args.next().ok_or_else(|| {
-                anyhow::anyhow!("Query string required unless using subcommand")
-            })?;
+            let query = args
+                .next()
+                .ok_or_else(|| anyhow::anyhow!("Query string required"))?;
             let query = query.into_string().map_err(|query| {
                 anyhow::anyhow!(
                     "Query string is not valid UTF-8: {}",

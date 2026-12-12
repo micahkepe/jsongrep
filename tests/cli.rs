@@ -1844,24 +1844,40 @@ mod tests {
 }
 
 #[test]
-fn generate_shell_bash_exits_success() {
-    run_main(&["generate", "shell", "bash"]).success().code(0);
+fn generate_completions_for_each_shell() {
+    for shell in ["bash", "zsh", "fish", "powershell", "elvish"] {
+        let assert = run_main(&["--generate", shell]).success().code(0);
+        let output = String::from_utf8(assert.get_output().stdout.clone())
+            .expect("Invalid UTF-8 output");
+        // Fish spells long flags `-l glob`, the others `--glob`.
+        assert!(output.contains("glob"), "{shell} completions lack --glob");
+    }
 }
 
 #[test]
-fn generate_shell_zsh_exits_success() {
-    run_main(&["generate", "shell", "zsh"]).success().code(0);
+fn generate_man_writes_roff_to_stdout() {
+    let assert = run_main(&["--generate", "man"]).success().code(0);
+    let output = String::from_utf8(assert.get_output().stdout.clone())
+        .expect("Invalid UTF-8 output");
+    assert!(output.starts_with(".ie"), "not roff: {output:.40}");
+    assert!(output.contains(".TH jg 1"), "missing man header");
 }
 
 #[test]
-fn generate_shell_fish_exits_success() {
-    run_main(&["generate", "shell", "fish"]).success().code(0);
+fn generate_takes_no_other_arguments() {
+    run_main(&["--generate", "man", "--count"]).failure().code(2);
 }
 
 #[test]
-fn generate_man_exits_success() {
-    let tmp = tempfile::tempdir().expect("failed to create temp dir");
-    run_main(&["generate", "man", "-o", tmp.path().to_str().unwrap()])
+fn generate_is_an_ordinary_query() {
+    let mut cmd = Command::cargo_bin("jg").expect("Failed to find main binary");
+    let assert = cmd
+        .args(["generate", "--porcelain"])
+        .write_stdin(r#"{"generate": 1}"#)
+        .assert()
         .success()
         .code(0);
+    let output = String::from_utf8(assert.get_output().stdout.clone())
+        .expect("Invalid UTF-8 output");
+    assert_eq!(output.trim(), "1");
 }
