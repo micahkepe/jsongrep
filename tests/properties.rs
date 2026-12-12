@@ -141,7 +141,7 @@ proptest! {
     #[test]
     fn dfa_build_never_panics_on_parsed_queries(s in dfa_query_string()) {
         if let Ok(query) = parse_query(&s) {
-            let _ = QueryDFA::from_query(&query);
+            let _ = QueryDFA::builder().build_from_query(&query);
         }
     }
 

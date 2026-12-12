@@ -8,13 +8,13 @@ statistical rigor (via Criterion).
 
 ## Compared Tools
 
-| Tool              | Crate(s)                            | JSON Type                  | Compile Step                               | Query Syntax                    |
-| ----------------- | ----------------------------------- | -------------------------- | ------------------------------------------ | ------------------------------- |
-| **jsongrep**      | this crate                          | `serde_json_borrow::Value` | `Query::from_str` + `QueryDFA::from_query` | `foo.bar`, `**`, `[*]`, `[1:3]` |
-| **jsonpath-rust** | `jsonpath-rust`                     | `serde_json::Value`        | None (inline)                              | `$.foo.bar`, `$..x`, `$[*]`     |
-| **jmespath**      | `jmespath`                          | `jmespath::Variable`       | `jmespath::compile()`                      | `foo.bar`, `[*]`, `[0:3]`       |
-| **jaq**           | `jaq-core` + `jaq-std` + `jaq-json` | `jaq_json::Val`            | Arena + Loader + Compiler                  | `.foo.bar`, `..`, `.[]`         |
-| **jql**           | `jql-parser` + `jql-runner`         | `serde_json::Value`        | `jql_parser::parser::parse()`              | `"foo"."bar"`, `..`, `[0]`      |
+| Tool              | Crate(s)                            | JSON Type                  | Compile Step                                               | Query Syntax                    |
+| ----------------- | ----------------------------------- | -------------------------- | ---------------------------------------------------------- | ------------------------------- |
+| **jsongrep**      | this crate                          | `serde_json_borrow::Value` | `Query::from_str` + `QueryDFA::builder().build_from_query` | `foo.bar`, `**`, `[*]`, `[1:3]` |
+| **jsonpath-rust** | `jsonpath-rust`                     | `serde_json::Value`        | None (inline)                                              | `$.foo.bar`, `$..x`, `$[*]`     |
+| **jmespath**      | `jmespath`                          | `jmespath::Variable`       | `jmespath::compile()`                                      | `foo.bar`, `[*]`, `[0:3]`       |
+| **jaq**           | `jaq-core` + `jaq-std` + `jaq-json` | `jaq_json::Val`            | Arena + Loader + Compiler                                  | `.foo.bar`, `..`, `.[]`         |
+| **jql**           | `jql-parser` + `jql-runner`         | `serde_json::Value`        | `jql_parser::parser::parse()`                              | `"foo"."bar"`, `..`, `[0]`      |
 
 ## Running
 

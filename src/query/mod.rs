@@ -8,7 +8,6 @@ pub mod dfa;
 pub(crate) mod nfa;
 pub mod parser;
 
-// Re-exports
 pub use ast::*;
 pub use common::{JSONPointer, PathType};
 pub use dfa::*;

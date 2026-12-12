@@ -774,7 +774,7 @@ mod tests {
             "[*].**",
             "missing",
         ] {
-            let dfa = QueryDFA::from_query_str(query).unwrap();
+            let dfa = QueryDFA::new(query).unwrap();
             let expected: Vec<_> = dfa
                 .find(&whole)
                 .iter()
@@ -791,7 +791,7 @@ mod tests {
 
     #[test]
     fn jsonl_matches_stop_on_break() {
-        let dfa = QueryDFA::from_query_str("[*].id").unwrap();
+        let dfa = QueryDFA::new("[*].id").unwrap();
         let mut seen = 0;
         // Line 3 is not JSON: breaking on line 1 must not read that far.
         let mut reader = BufReader::with_capacity(
@@ -808,7 +808,7 @@ mod tests {
 
     #[test]
     fn jsonl_matches_report_bad_line_after_earlier_matches() {
-        let dfa = QueryDFA::from_query_str("[*].id").unwrap();
+        let dfa = QueryDFA::new("[*].id").unwrap();
         let mut seen = Vec::new();
         let mut reader =
             BufReader::new(b"{\"id\": 1}\n\n{\"id\": oops}\n".as_slice());
@@ -846,7 +846,7 @@ mod tests {
             }
         }
 
-        let dfa = QueryDFA::from_query_str("[*].id").unwrap();
+        let dfa = QueryDFA::new("[*].id").unwrap();
         let mut out = CountFlushes::default();
         let mut flushes_at_match = Vec::new();
         // A one-byte buffer runs dry before every read, like a pipe whose
@@ -905,7 +905,7 @@ mod tests {
             }
         }
 
-        let dfa = QueryDFA::from_query_str("[*].id").unwrap();
+        let dfa = QueryDFA::new("[*].id").unwrap();
         // Either the first read brings a whole matching line and the start of
         // the next one, or it brings just the whole line. Reading the rest
         // of the next line would wait on a pipe in both cases.

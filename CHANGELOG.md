@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `QueryDFA::new` parses and compiles a query string with the default options,
+  and `QueryDFA::builder` returns a `QueryDFABuilder` for compiling
+  case-insensitively (`ignore_case`), with a different state budget
+  (`max_states`, `unbounded`), or from a `Query` (`build_from_query`). Both cap
+  determinization at `DEFAULT_MAX_DFA_STATES` (2^18) states by default.
+
 ### Fixed
 
 - Fix first set computation in NDA so that `?` or `*` on a multi-step group at
@@ -19,8 +27,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `QueryDFA::for_each_match` was removed. Use `QueryDFA::find` or
   `QueryDFA::find_limited` instead.
+- The `QueryDFA::from_query*` constructors were removed in favor of
+  `QueryDFA::new` and `QueryDFA::builder`. Note that the replacements are
+  bounded by default; call `unbounded()` to keep the old behavior of
+  `from_query`, `from_query_str` and their `*_ignore_case` variants:
+
+  | Removed                                    | Replacement                                                      |
+  | ------------------------------------------ | ---------------------------------------------------------------- |
+  | `from_query(&q)`                           | `builder().unbounded().build_from_query(&q)`                     |
+  | `from_query_ignore_case(&q)`               | `builder().ignore_case(true).unbounded().build_from_query(&q)`   |
+  | `from_query_str(s)`                        | `new(s)` (bounded) or `builder().unbounded().build(s)`           |
+  | `from_query_str_ignore_case(s)`            | `builder().ignore_case(true).build(s)`                           |
+  | `from_query_bounded(&q, n)`                | `builder().max_states(n).build_from_query(&q)`                   |
+  | `from_query_bounded_ignore_case(&q, n)`    | `builder().ignore_case(true).max_states(n).build_from_query(&q)` |
+  | `from_query_str_bounded(s, n)`             | `builder().max_states(n).build(s)`                               |
+  | `from_query_str_bounded_ignore_case(s, n)` | `builder().ignore_case(true).max_states(n).build(s)`             |
 
 ### Changed
+
+- `jsongrep::grep` returns `QueryCompileError` instead of `QueryParseError`,
+  since it now also fails when a query needs more than
+  `DEFAULT_MAX_DFA_STATES` states.
 
 - JSONL input is searched one line at a time, and matches are printed as soon as
   their line has been read, so `tail -f app.log.jsonl | jg -f jsonl '[*].error'`

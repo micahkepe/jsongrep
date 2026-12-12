@@ -121,11 +121,13 @@ pub use serde_json_borrow::Value;
 ///
 /// This is the simplest entry point for the library. For repeated queries
 /// against different documents, prefer compiling the query once with
-/// [`query::QueryDFA::from_query_str`] and calling [`query::QueryDFA::find`].
+/// [`query::QueryDFA::new`] and calling [`query::QueryDFA::find`].
 ///
 /// # Errors
 ///
-/// Returns an error if the query string is invalid.
+/// Returns [`query::QueryCompileError::Parse`] if the query string is invalid
+/// and [`query::QueryCompileError::StateLimit`] if it needs more than
+/// [`query::DEFAULT_MAX_DFA_STATES`] DFA states.
 ///
 /// # Examples
 ///
@@ -138,7 +140,7 @@ pub use serde_json_borrow::Value;
 pub fn grep<'a>(
     json: &'a Value<'a>,
     query: &str,
-) -> Result<Vec<query::JSONPointer<'a>>, query::QueryParseError> {
-    let dfa = query::QueryDFA::from_query_str(query)?;
+) -> Result<Vec<query::JSONPointer<'a>>, query::QueryCompileError> {
+    let dfa = query::QueryDFA::new(query)?;
     Ok(dfa.find(json))
 }

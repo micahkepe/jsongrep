@@ -54,7 +54,7 @@ fn main() -> anyhow::Result<()> {
     // Reusable: compile DFA once, run against multiple documents
     // =========================================================================
 
-    let dfa = QueryDFA::from_query_str("name").expect("valid query syntax");
+    let dfa = QueryDFA::new("name").expect("valid query syntax");
 
     let docs = [
         r#"{"name": "Alice", "age": 30}"#,
@@ -90,7 +90,9 @@ fn main() -> anyhow::Result<()> {
     // =========================================================================
 
     let query: Query = "users[*].*".parse().expect("valid query syntax");
-    let dfa = QueryDFA::from_query(&query);
+    let dfa = QueryDFA::builder()
+        .build_from_query(&query)
+        .expect("query within the state budget");
     let results = dfa.find(&json);
 
     writer.write_all(b"users[*].* results (via AST):\n")?;
