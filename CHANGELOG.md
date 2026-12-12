@@ -61,6 +61,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `jg --help` lists the actual ways to call `jg` (`<QUERY> [FILE]...`,
+  `--files [PATH]...`, `--depth [FILE]...`, `generate`) instead of
+  `[QUERY] [FILE]... [COMMAND]`.
 - `jsongrep::grep` returns `QueryCompileError` instead of `QueryParseError`,
   since it now also fails when a query needs more than
   `DEFAULT_MAX_DFA_STATES` states.
