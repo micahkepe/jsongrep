@@ -421,44 +421,11 @@ impl QueryDFA {
         results
     }
 
-    /// Execute this compiled query, invoking `visit` for each match in
-    /// document order. Return [`ControlFlow::Break`] from the visitor to
-    /// stop the search early; the break value is returned to the caller
-    /// (`ControlFlow::Continue(())` means the whole document was searched).
-    ///
-    /// This is the zero-materialization primitive: existence checks and
-    /// streaming consumers avoid collecting matches into a `Vec` entirely.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// use std::ops::ControlFlow;
-    /// use jsongrep::{Value, query::QueryDFA};
-    ///
-    /// let json: Value =
-    ///     serde_json::from_str(r#"{"a": 1, "b": 2}"#).unwrap();
-    /// let query = QueryDFA::from_query_str("*").unwrap();
-    ///
-    /// // Existence check: stop at the first match.
-    /// let found = query
-    ///     .for_each_match(&json, |_| ControlFlow::Break(()))
-    ///     .is_break();
-    /// assert!(found);
-    /// ```
-    pub fn for_each_match<'a, B, F>(
-        &self,
-        json: &'a Value<'a>,
-        visit: F,
-    ) -> ControlFlow<B>
-    where
-        F: FnMut(JSONPointer<'a>) -> ControlFlow<B>,
-    {
-        DFAQueryEngine::visit_with_dfa(json, self, visit)
-    }
-
-    /// Like [`QueryDFA::for_each_match`], but starts the walk of `json` in
-    /// `state` with `path` as the path already taken. Used to search one
-    /// JSONL record as if it were an element of the whole input array.
+    /// Invokes `visit` for each match in document order, starting the walk
+    /// of `json` in `state` with `path` as the path already taken. Used to
+    /// search one JSONL record as if it were an element of the whole input
+    /// array. Return [`ControlFlow::Break`] from the visitor to stop early;
+    /// the break value is returned to the caller.
     pub(crate) fn for_each_match_from<'a, B, F>(
         &self,
         state: usize,
@@ -1043,10 +1010,8 @@ impl DFAQueryEngine {
     ///
     /// The visitor returns [`ControlFlow::Break`] to stop the search early;
     /// the remainder of the document is then not traversed and the break
-    /// value is returned. This is the primitive behind [`QueryDFA::find`],
-    /// [`QueryDFA::find_limited`], and [`QueryDFA::for_each_match`]; the
-    /// latter is the public entry point for existence checks or streaming
-    /// consumption where materializing every match up front is wasteful.
+    /// value is returned. This is the primitive behind [`QueryDFA::find`]
+    /// and [`QueryDFA::find_limited`].
     fn visit_with_dfa<'a, B, F>(
         json: &'a Value<'a>,
         dfa: &QueryDFA,
@@ -2245,7 +2210,7 @@ mod tests {
     }
 
     #[test]
-    fn for_each_match_break_stops_traversal() {
+    fn visit_with_dfa_break_stops_traversal() {
         let input = r#"{ "users": [
             {"name": "a"}, {"name": "b"}, {"name": "c"}
         ]}"#;
@@ -2255,7 +2220,7 @@ mod tests {
 
         // The visitor must not be invoked again after it breaks.
         let mut calls = 0;
-        let flow = dfa.for_each_match(&json, |_| {
+        let flow = DFAQueryEngine::visit_with_dfa(&json, &dfa, |_| {
             calls += 1;
             ControlFlow::Break(())
         });
@@ -2264,16 +2229,17 @@ mod tests {
     }
 
     #[test]
-    fn for_each_match_continue_visits_all() {
+    fn visit_with_dfa_continue_visits_all() {
         let input = r#"{ "a": 1, "b": 2, "c": 3 }"#;
         let json: Value = serde_json::from_str(input).expect("hardcoded json");
         let dfa = QueryDFA::from_query_str("*").expect("valid query");
 
         let mut calls = 0;
-        let flow: ControlFlow<()> = dfa.for_each_match(&json, |_| {
-            calls += 1;
-            ControlFlow::Continue(())
-        });
+        let flow: ControlFlow<()> =
+            DFAQueryEngine::visit_with_dfa(&json, &dfa, |_| {
+                calls += 1;
+                ControlFlow::Continue(())
+            });
         assert_eq!(calls, 3);
         assert!(flow.is_continue(), "full search must report Continue");
     }

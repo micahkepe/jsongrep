@@ -15,14 +15,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   that comes from the merged mapping instead of it staying under a literal `<<`
   key. Keys set locally still win over merged ones.
 
+### Removed
+
+- `QueryDFA::for_each_match` was removed. Use `QueryDFA::find` or
+  `QueryDFA::find_limited` instead.
+
 ### Changed
 
-- JSONL input is searched one line at a time, and matches are printed as soon
-  as their line has been read, so `tail -f app.log.jsonl | jg -f jsonl
-  '[*].error'` works. `-q`, `-l` and `-m N` stop reading once they are
-  satisfied. If a line is malformed, matches from the lines before it are
-  printed before the error. Queries that match the whole array (such as `''`)
-  and `--depth` still read all of the input first.
+- JSONL input is searched one line at a time, and matches are printed as soon as
+  their line has been read, so `tail -f app.log.jsonl | jg -f jsonl '[*].error'`
+  works. `-q`, `-l` and `-m N` stop reading once they are satisfied. If a line
+  is malformed, matches from the lines before it are printed before the error.
+  Queries that match the whole array (such as `''`) and `--depth` still read all
+  of the input first.
 - `-m 0` no longer opens, reads or parses its inputs, since nothing can match,
   and it prints nothing, also with `--count`, as grep and ripgrep do.
 
