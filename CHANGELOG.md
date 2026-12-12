@@ -59,15 +59,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   | `from_query_bounded_ignore_case(&q, n)`    | `builder().ignore_case(true).max_states(n).build_from_query(&q)` |
   | `from_query_str_bounded(s, n)`             | `builder().max_states(n).build(s)`                               |
   | `from_query_str_bounded_ignore_case(s, n)` | `builder().ignore_case(true).max_states(n).build(s)`             |
+
 - The `jg generate` subcommand was replaced by a `--generate <KIND>` flag, as in
   ripgrep, so `jg generate file.json` searches for a field named `generate`
   instead of failing. Man pages go to stdout, and completions are also
   available for PowerShell and Elvish:
 
-  | Removed                       | Replacement                                 |
-  | ----------------------------- | ------------------------------------------- |
-  | `jg generate shell <SHELL>`   | `jg --generate <SHELL>`                     |
-  | `jg generate man -o DIR`      | `jg --generate man > DIR/jg.1`              |
+  | Removed                     | Replacement                    |
+  | --------------------------- | ------------------------------ |
+  | `jg generate shell <SHELL>` | `jg --generate <SHELL>`        |
+  | `jg generate man -o DIR`    | `jg --generate man > DIR/jg.1` |
 
 ### Changed
 
