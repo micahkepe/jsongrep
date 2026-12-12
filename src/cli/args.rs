@@ -3,9 +3,25 @@
 use std::{ffi::OsString, path::PathBuf};
 
 use anyhow::Result;
-use clap::{ArgAction, Parser, Subcommand};
+use clap::{
+    ArgAction, Parser, Subcommand,
+    builder::{
+        Styles,
+        styling::{AnsiColor, Effects},
+    },
+};
 
 use super::{format::Format, search::Report};
+
+// Colors!
+const STYLES: Styles = Styles::styled()
+    .header(AnsiColor::Green.on_default().effects(Effects::BOLD))
+    .usage(AnsiColor::Green.on_default().effects(Effects::BOLD))
+    .literal(AnsiColor::Cyan.on_default().effects(Effects::BOLD))
+    .placeholder(AnsiColor::Cyan.on_default())
+    .error(AnsiColor::Red.on_default().effects(Effects::BOLD))
+    .valid(AnsiColor::Cyan.on_default().effects(Effects::BOLD))
+    .invalid(AnsiColor::Yellow.on_default().effects(Effects::BOLD));
 
 /// Query an input JSON document against a jsongrep query.
 #[derive(Parser)]
@@ -15,6 +31,7 @@ use super::{format::Format, search::Report};
     about,
     arg_required_else_help = true,
     long_about = None,
+    styles = STYLES,
     disable_help_subcommand = true,
     override_usage = "jg [OPTIONS] <QUERY> [FILE]...
        jg [OPTIONS] --files [PATH]...
