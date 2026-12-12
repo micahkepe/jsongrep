@@ -33,6 +33,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - When whoever reads `jg`'s output stops early (`jg --files | head -1`), `jg`
   now stops quietly in every mode instead of sometimes failing with
   `Error: Broken pipe` and exit status 2, as ripgrep does.
+- `--depth` without files reads standard input (`cat doc.json | jg --depth`)
+  instead of failing with "Query string required".
 
 ### Removed
 

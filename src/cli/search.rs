@@ -247,19 +247,18 @@ fn open_buffered(path: Option<&Path>) -> Result<Box<dyn BufRead>> {
     })
 }
 
-/// `--depth`: writes the depth of each input.
+/// `--depth`: writes the depth of each input (`None` is standard input).
 ///
 /// # Errors
 ///
 /// See [`for_each_input`].
 pub fn write_depths<W: Write>(
     writer: &mut W,
-    inputs: Vec<PathBuf>,
+    inputs: Vec<Option<PathBuf>>,
     format: Format,
     porcelain: bool,
 ) -> Result<()> {
     let multi = inputs.len() > 1;
-    let inputs = inputs.into_iter().map(Some).collect();
     for_each_input(writer, inputs, |out, input, name| {
         let format = Format::detect(input.as_deref(), format);
         read::with_json(input, format, |json| {

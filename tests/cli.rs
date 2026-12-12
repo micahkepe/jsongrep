@@ -1697,6 +1697,21 @@ mod tests {
     }
 
     #[test]
+    fn depth_reads_stdin_without_files() {
+        let mut cmd =
+            Command::cargo_bin("jg").expect("Failed to find main binary");
+        let assert = cmd
+            .args(["--depth", "--porcelain"])
+            .write_stdin(r#"{"a": {"b": [1]}}"#)
+            .assert()
+            .success()
+            .code(0);
+        let output = String::from_utf8(assert.get_output().stdout.clone())
+            .expect("Invalid UTF-8 output");
+        assert_eq!(output.trim(), "4");
+    }
+
+    #[test]
     fn count_and_depth_are_mutually_exclusive() {
         run_main(&["age", SIMPLE_JSON_FILEPATH, "--count", "--depth"])
             .failure();

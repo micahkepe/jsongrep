@@ -63,13 +63,9 @@ pub fn run(mut args: Args) -> Result<bool> {
             Ok(true)
         }
         Mode::Depth => {
-            // TODO: `--depth` without files should read standard input.
-            if inputs.is_empty() {
-                anyhow::bail!("Query string required unless using subcommand");
-            }
             search::write_depths(
                 &mut writer,
-                inputs,
+                files_or_stdin(inputs),
                 args.format,
                 args.porcelain,
             )?;
@@ -105,16 +101,23 @@ pub fn run(mut args: Args) -> Result<bool> {
                 printed_block: false,
                 matched: false,
             };
-            let inputs = if inputs.is_empty() {
-                vec![None]
-            } else {
-                inputs.into_iter().map(Some).collect()
-            };
+            let inputs = files_or_stdin(inputs);
             search::for_each_input(&mut writer, inputs, |out, input, name| {
                 searcher.search(out, input, name)
             })?;
             Ok(searcher.matched)
         }
+    }
+}
+
+/// The inputs to read: `files`, or standard input (`None`) if there are none.
+fn files_or_stdin(
+    files: Vec<std::path::PathBuf>,
+) -> Vec<Option<std::path::PathBuf>> {
+    if files.is_empty() {
+        vec![None]
+    } else {
+        files.into_iter().map(Some).collect()
     }
 }
 
