@@ -30,6 +30,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Apply YAML merge keys (`<<: *b`) in YAML input, so `prod.host` finds a key
   that comes from the merged mapping instead of it staying under a literal `<<`
   key. Keys set locally still win over merged ones.
+- When whoever reads `jg`'s output stops early (`jg --files | head -1`), `jg`
+  now stops quietly in every mode instead of sometimes failing with
+  `Error: Broken pipe` and exit status 2, as ripgrep does.
 
 ### Removed
 

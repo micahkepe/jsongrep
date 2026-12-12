@@ -1,7 +1,35 @@
 //! `generate` subcommand.
 use anyhow::{Context, Result};
+use clap::CommandFactory as _;
 use std::fs::OpenOptions;
+use std::io;
 use std::path::{Path, PathBuf};
+
+use super::args::{Args, GenerateCommand};
+
+/// Runs `jg generate`: writes shell completions to stdout, or man pages to
+/// a directory.
+///
+/// # Errors
+///
+/// Returns an error if the man pages cannot be written.
+pub fn run(command: GenerateCommand) -> Result<()> {
+    let mut cmd = Args::command();
+    match command {
+        GenerateCommand::Shell { shell } => {
+            clap_complete::generate(
+                shell,
+                &mut cmd,
+                "jg",
+                &mut io::stdout().lock(),
+            );
+        }
+        GenerateCommand::Man { output_dir } => {
+            generate_man_pages(&cmd, output_dir)?;
+        }
+    }
+    Ok(())
+}
 
 /// Utility function to generate all Man pages for the main argument structure and all dependent
 /// recursive subcommand pages to the output directory if specified, else the current directory.
@@ -9,7 +37,7 @@ use std::path::{Path, PathBuf};
 /// # Errors
 ///
 /// Returns a [`Result`] with an [`anyhow::Error`] if the output directory could not be created.
-pub fn generate_man_pages(
+fn generate_man_pages(
     cmd: &clap::Command,
     output_dir: Option<PathBuf>,
 ) -> Result<()> {
