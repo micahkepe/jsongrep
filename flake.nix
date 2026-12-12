@@ -2,7 +2,7 @@
   description = "JSONPath-inspired query language for JSON, YAML, TOML, and other serialization formats";
 
   inputs = {
-    nixpkgs.url = "https://flakehub.com/f/NixOS/nixpkgs/0";
+    nixpkgs.url = "github:nixos/nixpkgs/nixpkgs-unstable";
 
     crane.url = "github:ipetkov/crane";
 
