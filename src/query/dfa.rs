@@ -33,6 +33,34 @@ use crate::query::{
 /// Default cap on DFA states used by [`QueryDFA::new`] and the builder.
 pub const DEFAULT_MAX_DFA_STATES: usize = 1 << 18;
 
+/// Query a JSON document with a query string, returning all matches.
+///
+/// This is the simplest entry point for the library. For repeated queries
+/// against different documents, prefer compiling the query once with
+/// [`QueryDFA::new`] and calling [`QueryDFA::find`].
+///
+/// # Errors
+///
+/// Returns [`QueryCompileError::Parse`] if the query string is invalid
+/// and [`QueryCompileError::StateLimit`] if it needs more than
+/// [`DEFAULT_MAX_DFA_STATES`] DFA states.
+///
+/// # Examples
+///
+/// ```
+/// let json: jsongrep::Value = serde_json::from_str(r#"{"a": 1, "b": 2}"#).unwrap();
+/// let results = jsongrep::grep(&json, "a").unwrap();
+/// assert_eq!(results.len(), 1);
+/// assert_eq!(results[0].value.to_string(), "1");
+/// ```
+pub fn grep<'a>(
+    json: &'a Value<'a>,
+    query: &str,
+) -> Result<Vec<JSONPointer<'a>>, QueryCompileError> {
+    let dfa = QueryDFA::new(query)?;
+    Ok(dfa.find(json))
+}
+
 /// Error returned when DFA determinization exceeds a configured state
 /// budget.
 ///

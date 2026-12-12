@@ -113,34 +113,8 @@ pub mod cli;
 pub mod commands;
 pub mod query;
 
+pub use query::dfa::grep;
+
 /// Re-export [`serde_json_borrow::Value`] so downstream users don't need to
 /// depend on `serde_json_borrow` directly.
 pub use serde_json_borrow::Value;
-
-/// Query a JSON document with a query string, returning all matches.
-///
-/// This is the simplest entry point for the library. For repeated queries
-/// against different documents, prefer compiling the query once with
-/// [`query::QueryDFA::new`] and calling [`query::QueryDFA::find`].
-///
-/// # Errors
-///
-/// Returns [`query::QueryCompileError::Parse`] if the query string is invalid
-/// and [`query::QueryCompileError::StateLimit`] if it needs more than
-/// [`query::DEFAULT_MAX_DFA_STATES`] DFA states.
-///
-/// # Examples
-///
-/// ```
-/// let json: jsongrep::Value = serde_json::from_str(r#"{"a": 1, "b": 2}"#).unwrap();
-/// let results = jsongrep::grep(&json, "a").unwrap();
-/// assert_eq!(results.len(), 1);
-/// assert_eq!(results[0].value.to_string(), "1");
-/// ```
-pub fn grep<'a>(
-    json: &'a Value<'a>,
-    query: &str,
-) -> Result<Vec<query::JSONPointer<'a>>, query::QueryCompileError> {
-    let dfa = query::QueryDFA::new(query)?;
-    Ok(dfa.find(json))
-}
