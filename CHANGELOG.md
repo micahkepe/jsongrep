@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   set `default-features = false` to depend on only `pest`, `serde` and
   `serde_json_borrow` instead of also compiling `clap`, `ignore`, `globset`,
   `colored`, `memmap2` and the rest of the binary's dependencies.
+- Colored CLI output for command line options in the style of `cargo`.
 
 ### Fixed
 
