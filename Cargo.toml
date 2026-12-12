@@ -29,26 +29,41 @@ exclude = [
 ]
 
 [dependencies]
-anyhow = "1.0.98"
-clap = { version = "4.5.43", features = ["derive"] }
 pest = "2.8.1"
 pest_derive = "2.8.1"
 serde = { version = "1.0.219", features = ["derive", "rc"]}
-serde_json = "1.0.142"
 serde_json_borrow = "0.9.0"
-clap_mangen = "0.2.29"
-clap_complete = "4.5.57"
-memmap2 = "0.9.9"
-colored = "3.1.1"
+
+# CLI dependencies.
+anyhow = { version = "1.0.98", optional = true }
+clap = { version = "4.5.43", features = ["derive"], optional = true }
+clap_complete = { version = "4.5.57", optional = true }
+clap_mangen = { version = "0.2.29", optional = true }
+colored = { version = "3.1.1", optional = true }
+globset = { version = "0.4.20", optional = true }
+ignore = { version = "0.4.33", optional = true }
+memmap2 = { version = "0.9.9", optional = true }
+serde_json = { version = "1.0.142", optional = true }
 yaml_serde = { version = "0.10.7", optional = true }
 toml = { version = "0.8", optional = true }
 ciborium = { version = "0.2", optional = true }
 rmp-serde = { version = "1", optional = true }
-globset = "0.4.20"
-ignore = "0.4.33"
 
 [features]
-default = ["all-formats"]
+default = ["cli", "all-formats"]
+# The `jg` binary. Library users can turn it off with `default-features = false`
+# to skip its dependencies.
+cli = [
+  "dep:anyhow",
+  "dep:clap",
+  "dep:clap_complete",
+  "dep:clap_mangen",
+  "dep:colored",
+  "dep:globset",
+  "dep:ignore",
+  "dep:memmap2",
+  "dep:serde_json",
+]
 yaml = ["dep:yaml_serde"]
 toml = ["dep:toml"]
 cbor = ["dep:ciborium"]
@@ -62,6 +77,8 @@ doc_paragraphs_missing_punctuation = { level = "warn"}
 allow_attributes = "warn"
 
 [dev-dependencies]
+anyhow = "1.0.98"
+serde_json = "1.0.142"
 assert_cmd = "2.0"
 criterion = { version = "0.8.2", features = ["html_reports"] }
 jsonpath-rust = "1.0"
@@ -79,10 +96,12 @@ proptest = "1.11.0"
 [[bin]]
 path = "src/main.rs"
 name = "jg"
+required-features = ["cli"]
 
 [[test]]
 name = "cli"
 path = "tests/cli.rs"
+required-features = ["cli"]
 
 [profile.release]
 lto = true

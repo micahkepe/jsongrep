@@ -444,7 +444,11 @@ impl QueryDFA {
     /// search one JSONL record as if it were an element of the whole input
     /// array. Return [`ControlFlow::Break`] from the visitor to stop early;
     /// the break value is returned to the caller.
-    pub(crate) fn for_each_match_from<'a, B, F>(
+    ///
+    /// Not part of the public API: it is public only so that the `jg` binary
+    /// can stream JSONL, and it may change or go away in any release.
+    #[doc(hidden)]
+    pub fn for_each_match_from<'a, B, F>(
         &self,
         state: usize,
         path: &mut Vec<PathType>,

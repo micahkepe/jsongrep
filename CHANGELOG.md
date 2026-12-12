@@ -14,6 +14,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   case-insensitively (`ignore_case`), with a different state budget
   (`max_states`, `unbounded`), or from a `Query` (`build_from_query`). Both cap
   determinization at `DEFAULT_MAX_DFA_STATES` (2^18) states by default.
+- A `cli` feature, on by default, builds the `jg` binary. Library users can
+  set `default-features = false` to depend on only `pest`, `serde` and
+  `serde_json_borrow` instead of also compiling `clap`, `ignore`, `globset`,
+  `colored`, `memmap2` and the rest of the binary's dependencies.
 
 ### Fixed
 
@@ -25,6 +29,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
+- The `jsongrep::cli` and `jsongrep::commands` modules are no longer part of
+  the library. They were the `jg` binary's internals (input decoding, colored
+  output, man page generation) and now live in the binary itself.
 - `QueryDFA::for_each_match` was removed. Use `QueryDFA::find` or
   `QueryDFA::find_limited` instead.
 - The `QueryDFA::from_query*` constructors were removed in favor of
