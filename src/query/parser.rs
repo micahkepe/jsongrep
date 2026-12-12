@@ -810,7 +810,7 @@ mod tests {
     #[test]
     fn empty_subqueries_elided_in_sequence_display() {
         // The empty query is the identity of concatenation, so eliding it
-        // is meaning-preserving; emitting it would produce unparseable
+        // is meaning-preserving; emitting it would produce unparsable
         // forms like "foo..bar" or a trailing "foo.".
         let q = Query::Sequence(vec![
             Query::Field("foo".into()),

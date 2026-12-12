@@ -175,7 +175,7 @@ impl Display for Query {
                  *
                  * Subqueries that display as the empty query (e.g. an empty
                  * nested sequence, the identity) are elided entirely:
-                 * emitting them would produce unparseable forms like "foo."
+                 * emitting them would produce unparsable forms like "foo."
                  * or "foo..bar".
                  */
                 let visible: Vec<&Self> = queries
