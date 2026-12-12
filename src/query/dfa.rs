@@ -439,26 +439,71 @@ impl QueryDFA {
         results
     }
 
-    /// Invokes `visit` for each match in document order, starting the walk
-    /// of `json` in `state` with `path` as the path already taken. Used to
-    /// search one JSONL record as if it were an element of the whole input
-    /// array. Return [`ControlFlow::Break`] from the visitor to stop early;
-    /// the break value is returned to the caller.
+    /// Execute this compiled query against `json` as if it were element
+    /// `index` of a top-level array, invoking `visit` for each match in
+    /// document order with a path that starts at `[index]`.
     ///
-    /// Not part of the public API: it is public only so that the `jg` binary
-    /// can stream JSONL, and it may change or go away in any release.
-    #[doc(hidden)]
-    pub fn for_each_match_from<'a, B, F>(
+    /// This searches a stream of records, such as the lines of a JSONL file,
+    /// one record at a time, with the same results as searching the array of
+    /// all records, except that a match of the array itself (for queries such
+    /// as `""` or `**`) is never reported. Nothing is allocated per call
+    /// beyond the matches' own paths, so it suits streams of many small
+    /// records.
+    ///
+    /// Return [`ControlFlow::Break`] from `visit` to stop searching `json`;
+    /// the break value is returned. [`ControlFlow::Continue`] means every
+    /// match was visited.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use std::ops::ControlFlow;
+    /// use jsongrep::{Value, query::QueryDFA};
+    ///
+    /// let dfa = QueryDFA::new("[1:].id").unwrap();
+    /// let lines = [r#"{"id": 1}"#, r#"{"id": 2}"#, r#"{"id": 3}"#];
+    ///
+    /// let mut ids = Vec::new();
+    /// for (index, line) in lines.iter().enumerate() {
+    ///     let record: Value = serde_json::from_str(line).unwrap();
+    ///     let _: ControlFlow<()> =
+    ///         dfa.for_each_match_in_element(index, &record, |m| {
+    ///             ids.push(m.value.to_string());
+    ///             ControlFlow::Continue(())
+    ///         });
+    /// }
+    /// assert_eq!(ids, ["2", "3"]);
+    /// ```
+    pub fn for_each_match_in_element<'a, B, F>(
         &self,
-        state: usize,
-        path: &mut Vec<PathType>,
+        index: usize,
         json: &'a Value<'a>,
         mut visit: F,
     ) -> ControlFlow<B>
     where
         F: FnMut(JSONPointer<'a>) -> ControlFlow<B>,
     {
-        DFAQueryEngine::traverse_json(self, state, path, json, &mut visit)
+        let Some(state) = self
+            .get_index_symbol_id(index)
+            .and_then(|symbol| self.transition(self.start_state, symbol))
+        else {
+            return ControlFlow::Continue(());
+        };
+        thread_local! {
+            /// Path buffer reused across calls, so searching many small
+            /// records does not allocate a path for each one. A nested call
+            /// (from inside `visit`) finds it taken and uses a fresh one.
+            static PATH: std::cell::Cell<Vec<PathType>> =
+                const { std::cell::Cell::new(Vec::new()) };
+        }
+        let mut path = PATH.take();
+        path.clear();
+        path.push(PathType::Index(index));
+        let flow = DFAQueryEngine::traverse_json(
+            self, state, &mut path, json, &mut visit,
+        );
+        PATH.set(path);
+        flow
     }
 
     /// Check if a given state is accepting/final.
@@ -2277,5 +2322,57 @@ mod tests {
             });
         assert_eq!(calls, 3);
         assert!(flow.is_continue(), "full search must report Continue");
+    }
+
+    #[test]
+    fn for_each_match_in_element_agrees_with_find_on_whole_array() {
+        let input = r#"[
+            {"id": 1, "tags": ["a", "b"], "user": {"id": 10}},
+            {"id": 2, "tags": []},
+            [{"id": 3}, {"id": 4}],
+            "plain",
+            {"id": 5, "user": {"id": 50, "tags": ["c"]}}
+        ]"#;
+        let whole: Value = serde_json::from_str(input).expect("hardcoded json");
+        let Value::Array(records) = &whole else {
+            unreachable!("hardcoded array")
+        };
+
+        for query in [
+            "[*].id",
+            "[1]",
+            "[2].*",
+            "[1:4].id",
+            "[3:].user.id",
+            "**.id",
+            "[*].tags[*]",
+            "[*]",
+            "[*].**.tags[0]",
+            "**",
+            "",
+            "missing",
+        ] {
+            let dfa = QueryDFA::new(query).expect("valid query");
+            // Everything `find` reports except the match of the array itself.
+            let expected: Vec<_> = dfa
+                .find(&whole)
+                .into_iter()
+                .filter(|ptr| !ptr.path.is_empty())
+                .collect();
+            let streamed: Vec<_> = records
+                .iter()
+                .enumerate()
+                .flat_map(|(i, record)| {
+                    let mut matches = Vec::new();
+                    let _: ControlFlow<()> =
+                        dfa.for_each_match_in_element(i, record, |ptr| {
+                            matches.push(ptr);
+                            ControlFlow::Continue(())
+                        });
+                    matches
+                })
+                .collect();
+            assert_eq!(streamed, expected, "query {query}");
+        }
     }
 }

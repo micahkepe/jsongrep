@@ -387,14 +387,12 @@ where
     F: for<'a> FnMut(&mut W, JSONPointer<'a>) -> Result<ControlFlow<()>>,
 {
     let mut line = Vec::new();
-    // Whether the reader already holds the whole next line.
-    let mut line_buffered = false;
-    let mut path = Vec::new();
-    let mut line_number = 0usize;
-    let mut index = 0usize;
+    let mut is_line_buffered = false; // Whether the reader already holds the whole next line.
+    let mut line_number = 0;
+    let mut index = 0;
     loop {
         line.clear();
-        if !read_line(reader, &mut line, &mut line_buffered, out)? {
+        if !read_line(reader, &mut line, &mut is_line_buffered, out)? {
             return Ok(());
         }
         line_number += 1;
@@ -408,30 +406,17 @@ where
         let record: Value = serde_json::from_str(text).with_context(|| {
             format!("Failed to parse JSONL line {line_number}")
         })?;
-        let record_index = index;
-        index += 1;
-        let Some(state) = dfa
-            .get_index_symbol_id(record_index)
-            .and_then(|symbol| dfa.transition(dfa.start_state, symbol))
-        else {
-            continue;
-        };
-        path.clear();
-        path.push(PathType::Index(record_index));
-        let flow =
-            dfa.for_each_match_from(
-                state,
-                &mut path,
-                &record,
-                |ptr| match visit(out, ptr) {
-                    Ok(ControlFlow::Continue(())) => ControlFlow::Continue(()),
-                    Ok(ControlFlow::Break(())) => ControlFlow::Break(Ok(())),
-                    Err(err) => ControlFlow::Break(Err(err)),
-                },
-            );
+        let flow = dfa.for_each_match_in_element(index, &record, |ptr| {
+            match visit(out, ptr) {
+                Ok(ControlFlow::Continue(())) => ControlFlow::Continue(()),
+                Ok(ControlFlow::Break(())) => ControlFlow::Break(Ok(())),
+                Err(err) => ControlFlow::Break(Err(err)),
+            }
+        });
         if let ControlFlow::Break(result) = flow {
             return result;
         }
+        index += 1;
     }
 }
 
