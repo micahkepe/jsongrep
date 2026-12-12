@@ -47,7 +47,9 @@ fn run_query(input: &str, query: &str) -> Result<TimingResults, String> {
     // browser's main thread, and subset construction is worst-case
     // exponential. 2^16 states keeps adversarial queries from freezing the
     // tab while being far beyond any realistic query.
-    let dfa = QueryDFA::from_query_str_bounded(query, 1 << 16)
+    let dfa = QueryDFA::builder()
+        .max_states(1 << 16)
+        .build(query)
         .map_err(|e| e.to_string())?;
     let after_compile = monotonic_clock::now();
 
