@@ -33,8 +33,6 @@ fn load_xlarge() -> Option<String> {
     std::fs::read_to_string("benches/data/citylots.json").ok()
 }
 
-// === Query definitions per tool ===
-
 /// jsongrep query equivalencies across tools (where applicable).
 struct QueryVariants {
     name: &'static str,
@@ -262,9 +260,7 @@ fn bench_query_compile(c: &mut Criterion) {
             BenchmarkId::new("jsongrep", q.name),
             &q.jsongrep,
             |b, &query_str| {
-                b.iter(|| {
-                    black_box(QueryDFA::from_query_str(query_str).unwrap())
-                });
+                b.iter(|| black_box(QueryDFA::new(query_str).unwrap()));
             },
         );
 
@@ -350,7 +346,7 @@ fn bench_query_search(c: &mut Criterion) {
 
             // jsongrep (pre-compiled DFA, zero-copy doc)
             {
-                let dfa = QueryDFA::from_query_str(q.jsongrep).unwrap();
+                let dfa = QueryDFA::new(q.jsongrep).unwrap();
                 group.bench_with_input(
                     BenchmarkId::new("jsongrep", q.name),
                     &(),
@@ -473,7 +469,10 @@ fn bench_end_to_end(c: &mut Criterion) {
                         let doc: serde_json_borrow::Value<'_> =
                             serde_json::from_str(json_str).unwrap();
                         let query = parse_query(q.jsongrep).unwrap();
-                        let dfa = QueryDFA::from_query(&query);
+                        let dfa = QueryDFA::builder()
+                            .unbounded()
+                            .build_from_query(&query)
+                            .unwrap();
                         let results = DFAQueryEngine::find_with_dfa(&doc, &dfa);
                         black_box(results.len())
                     });

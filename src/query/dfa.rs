@@ -30,6 +30,9 @@ use crate::query::{
     common::{JSONPointer, PathType, TransitionLabel},
 };
 
+/// Default cap on DFA states used by [`QueryDFA::new`] and the builder.
+pub const DEFAULT_MAX_DFA_STATES: usize = 1 << 18;
+
 /// Error returned when DFA determinization exceeds a configured state
 /// budget.
 ///
@@ -37,8 +40,8 @@ use crate::query::{
 /// `(a|b)*.a.(a|b).(a|b)...` doubles the state count with every trailing
 /// step), so a short adversarial query string can otherwise consume
 /// unbounded time and memory. Services compiling untrusted queries should
-/// use [`QueryDFA::from_query_bounded`] and treat this error as "query too
-/// complex".
+/// keep a state budget (the default for [`QueryDFA::new`] and
+/// [`QueryDFA::builder`]) and treat this error as "query too complex".
 ///
 /// # Examples
 ///
@@ -51,7 +54,7 @@ use crate::query::{
 /// let query: Query = "(a|b)*.a.(a|b).(a|b).(a|b).(a|b).(a|b).(a|b).(a|b).(a|b)"
 ///     .parse()
 ///     .unwrap();
-/// let err = QueryDFA::from_query_bounded(&query, 100).unwrap_err();
+/// let err = QueryDFA::builder().max_states(100).build_from_query(&query).unwrap_err();
 /// assert_eq!(err.limit, 100);
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -199,8 +202,91 @@ impl Display for QueryDFA {
     }
 }
 
-impl QueryDFA {
-    /// Constructs a new [`QueryDFA`] from a constructed [`Query`].
+/// Compiles queries into [`QueryDFA`]s with non-default options.
+///
+/// By default queries are case-sensitive and determinization is capped at
+/// [`DEFAULT_MAX_DFA_STATES`] states, so `QueryDFABuilder::new().build(q)` is
+/// the same as [`QueryDFA::new`]. One builder can compile any number of
+/// queries.
+///
+/// # Examples
+///
+/// ```
+/// use jsongrep::{Value, query::QueryDFA};
+///
+/// let json: Value = serde_json::from_str(r#"{"Name": "Ada"}"#).unwrap();
+/// let dfa = QueryDFA::builder()
+///     .ignore_case(true)
+///     .max_states(10_000)
+///     .build("name")
+///     .unwrap();
+/// assert_eq!(dfa.find(&json).len(), 1);
+/// ```
+#[derive(Debug, Clone)]
+#[must_use]
+pub struct QueryDFABuilder {
+    /// Compare field names after lowercasing.
+    ignore_case: bool,
+    /// Most DFA states determinization may create; `usize::MAX` means
+    /// unbounded.
+    max_states: usize,
+}
+
+impl Default for QueryDFABuilder {
+    fn default() -> Self {
+        Self { ignore_case: false, max_states: DEFAULT_MAX_DFA_STATES }
+    }
+}
+
+impl QueryDFABuilder {
+    /// Returns a builder with the default options.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Whether field names in the query and keys in the JSON are compared
+    /// after lowercasing. Off by default.
+    pub const fn ignore_case(self, enable: bool) -> Self {
+        Self { ignore_case: enable, ..self }
+    }
+
+    /// The most DFA states determinization may create before failing with
+    /// [`StateLimitExceeded`]. A budget of `n` permits at most `n` states, so
+    /// `0` always fails. Defaults to [`DEFAULT_MAX_DFA_STATES`].
+    ///
+    /// The budget bounds only the number of states: the work per state, and
+    /// building the NFA beforehand, still grow with the query's length, so
+    /// callers compiling untrusted queries should bound that as well.
+    pub const fn max_states(self, max_states: usize) -> Self {
+        Self { max_states, ..self }
+    }
+
+    /// Removes the state budget. Only use this for trusted queries: subset
+    /// construction is worst-case exponential, so an adversarial query can
+    /// need an exponential number of states.
+    pub const fn unbounded(self) -> Self {
+        self.max_states(usize::MAX)
+    }
+
+    /// Parses `query` and compiles it with this builder's options.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`QueryCompileError::Parse`] if `query` is not valid query
+    /// syntax and [`QueryCompileError::StateLimit`] if determinization would
+    /// exceed the state budget.
+    pub fn build(&self, query: &str) -> Result<QueryDFA, QueryCompileError> {
+        let query: Query = query.parse()?;
+        Ok(self.build_from_query(&query)?)
+    }
+
+    /// Compiles an already parsed or programmatically built `query` with
+    /// this builder's options.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`StateLimitExceeded`] if determinization would exceed the
+    /// state budget.
     ///
     /// # Panics
     ///
@@ -210,154 +296,58 @@ impl QueryDFA {
     /// [`QueryParseError::UnsupportedFeature`]); only hand-constructed ASTs
     /// can reach this panic.
     ///
-    /// Construction is unbounded: an adversarial query can require an
-    /// exponential number of DFA states. Use
-    /// [`QueryDFA::from_query_bounded`] when compiling untrusted input.
-    #[must_use]
-    pub fn from_query(query: &Query) -> Self {
-        // A usize::MAX budget cannot be exceeded.
-        Self::build_from_query(query, false, usize::MAX)
-            .unwrap_or_else(|_| unreachable!("unbounded DFA build"))
-    }
-
-    /// Constructs a new case-insensitive [`QueryDFA`] from a constructed
-    /// [`Query`]. Field names in the query and in JSON keys are compared
-    /// after lowercasing.
-    ///
-    /// # Panics
-    ///
-    /// Panics if the query contains [`Query::Regex`]; see
-    /// [`QueryDFA::from_query`].
-    ///
-    /// Construction is unbounded; see [`QueryDFA::from_query`] and
-    /// [`QueryDFA::from_query_bounded_ignore_case`].
-    #[must_use]
-    pub fn from_query_ignore_case(query: &Query) -> Self {
-        // A usize::MAX budget cannot be exceeded.
-        Self::build_from_query(query, true, usize::MAX)
-            .unwrap_or_else(|_| unreachable!("unbounded DFA build"))
-    }
-
-    /// Attempt to construct a new [`QueryDFA`] from the query string.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error in the case of an invalid query string.
-    pub fn from_query_str(query: &str) -> Result<Self, QueryParseError> {
-        let query: Query = query.parse()?;
-        Ok(Self::from_query(&query))
-    }
-
-    /// Attempt to construct a new case-insensitive [`QueryDFA`] from the
-    /// query string.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error in the case of an invalid query string.
-    pub fn from_query_str_ignore_case(
-        query: &str,
-    ) -> Result<Self, QueryParseError> {
-        let query: Query = query.parse()?;
-        Ok(Self::from_query_ignore_case(&query))
-    }
-
-    /// Constructs a new [`QueryDFA`] from a [`Query`], failing if
-    /// determinization would exceed `max_states` DFA states.
-    ///
-    /// This is the constructor to use when queries come from untrusted
-    /// input (network services, playgrounds): subset construction is
-    /// worst-case exponential, and the budget turns a potential
-    /// memory/CPU blowup into a clean error.
-    ///
-    /// The budget bounds the number of DFA states; per-state cost (and the
-    /// NFA construction that precedes determinization) remains polynomial
-    /// in the query length, so callers accepting untrusted queries should
-    /// bound the query string length as well.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`StateLimitExceeded`] when the budget is exhausted (a
-    /// budget of `n` permits at most `n` states; a budget of `0` always
-    /// fails).
-    ///
     /// # Examples
     ///
     /// ```
     /// use jsongrep::query::{Query, QueryDFA};
     ///
-    /// let query: Query = "users[*].name".parse().unwrap();
-    /// let dfa = QueryDFA::from_query_bounded(&query, 10_000).unwrap();
-    /// assert!(dfa.num_states <= 10_000);
+    /// let query = Query::Field("name".to_string());
+    /// let dfa = QueryDFA::builder().build_from_query(&query).unwrap();
+    /// assert!(dfa.num_states > 0);
     /// ```
-    pub fn from_query_bounded(
+    pub fn build_from_query(
+        &self,
         query: &Query,
-        max_states: usize,
-    ) -> Result<Self, StateLimitExceeded> {
-        Self::build_from_query(query, false, max_states)
+    ) -> Result<QueryDFA, StateLimitExceeded> {
+        let mut builder = DFABuilder::new();
+        builder.case_insensitive = self.ignore_case;
+        builder.max_states = self.max_states;
+        builder.build_dfa(query)
     }
+}
 
-    /// Case-insensitive variant of [`QueryDFA::from_query_bounded`].
+impl QueryDFA {
+    /// Parses `query` and compiles it with the default options:
+    /// case-sensitive, with at most [`DEFAULT_MAX_DFA_STATES`] DFA states.
+    ///
+    /// Use [`QueryDFA::builder`] to change these options or to compile a
+    /// [`Query`] you already have.
     ///
     /// # Errors
     ///
-    /// Returns [`StateLimitExceeded`] when the budget is exhausted.
-    pub fn from_query_bounded_ignore_case(
-        query: &Query,
-        max_states: usize,
-    ) -> Result<Self, StateLimitExceeded> {
-        Self::build_from_query(query, true, max_states)
-    }
-
-    /// Parse a query string and compile it with a state budget in one step:
-    /// the safe entry point for untrusted query strings.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`QueryCompileError::Parse`] for invalid query strings and
-    /// [`QueryCompileError::StateLimit`] when determinization would exceed
-    /// `max_states`.
+    /// Returns [`QueryCompileError::Parse`] if `query` is not valid query
+    /// syntax and [`QueryCompileError::StateLimit`] if determinization would
+    /// exceed the state budget.
     ///
     /// # Examples
     ///
     /// ```
-    /// use jsongrep::query::QueryDFA;
+    /// use jsongrep::{Value, query::QueryDFA};
     ///
-    /// let dfa =
-    ///     QueryDFA::from_query_str_bounded("users[*].name", 10_000).unwrap();
-    /// assert!(dfa.num_states <= 10_000);
+    /// let json: Value =
+    ///     serde_json::from_str(r#"{"users": [{"name": "Ada"}]}"#).unwrap();
+    /// let dfa = QueryDFA::new("users[*].name").unwrap();
+    /// assert_eq!(dfa.find(&json).len(), 1);
     /// ```
-    pub fn from_query_str_bounded(
-        query: &str,
-        max_states: usize,
-    ) -> Result<Self, QueryCompileError> {
-        let query: Query = query.parse()?;
-        Ok(Self::from_query_bounded(&query, max_states)?)
+    pub fn new(query: &str) -> Result<Self, QueryCompileError> {
+        Self::builder().build(query)
     }
 
-    /// Case-insensitive variant of [`QueryDFA::from_query_str_bounded`].
-    ///
-    /// # Errors
-    ///
-    /// Returns [`QueryCompileError`]; see
-    /// [`QueryDFA::from_query_str_bounded`].
-    pub fn from_query_str_bounded_ignore_case(
-        query: &str,
-        max_states: usize,
-    ) -> Result<Self, QueryCompileError> {
-        let query: Query = query.parse()?;
-        Ok(Self::from_query_bounded_ignore_case(&query, max_states)?)
-    }
-
-    /// Shared constructor that threads `case_insensitive` into the builder.
-    fn build_from_query(
-        query: &Query,
-        case_insensitive: bool,
-        max_states: usize,
-    ) -> Result<Self, StateLimitExceeded> {
-        let mut builder = DFABuilder::new();
-        builder.case_insensitive = case_insensitive;
-        builder.max_states = max_states;
-        builder.build_dfa(query)
+    /// Returns a [`QueryDFABuilder`] with the default options, for compiling
+    /// case-insensitively, with a different state budget, or from a
+    /// [`Query`].
+    pub fn builder() -> QueryDFABuilder {
+        QueryDFABuilder::new()
     }
 
     /// Execute this compiled query against a JSON document, returning all
@@ -373,7 +363,7 @@ impl QueryDFA {
     /// use jsongrep::{Value, query::QueryDFA};
     ///
     /// let json: Value = serde_json::from_str(r#"{"a": 1, "b": 2}"#).unwrap();
-    /// let query = QueryDFA::from_query_str("a").unwrap();
+    /// let query = QueryDFA::new("a").unwrap();
     /// let results = query.find(&json);
     /// assert_eq!(results.len(), 1);
     /// ```
@@ -396,7 +386,7 @@ impl QueryDFA {
     ///
     /// let json: Value =
     ///     serde_json::from_str(r#"{"a": 1, "b": 2, "c": 3}"#).unwrap();
-    /// let query = QueryDFA::from_query_str("*").unwrap();
+    /// let query = QueryDFA::new("*").unwrap();
     /// assert_eq!(query.find_limited(&json, 2).len(), 2);
     /// ```
     #[must_use]
@@ -1034,6 +1024,14 @@ mod tests {
     use crate::query::QueryBuilder;
     use crate::query::common::JSONPointer;
 
+    /// Compiles `query` without a state budget.
+    fn compile(query: &Query) -> QueryDFA {
+        QueryDFA::builder()
+            .unbounded()
+            .build_from_query(query)
+            .expect("unbounded build cannot exceed the state budget")
+    }
+
     /// Creates the following simple JSON object for testing:
     /// ````
     /// {
@@ -1126,8 +1124,7 @@ mod tests {
         // Query: foo.bar
         let query = QueryBuilder::new().field("foo").field("bar").build();
         let json = create_simple_test_json();
-        let matches: Vec<JSONPointer> =
-            QueryDFA::from_query(&query).find(&json);
+        let matches: Vec<JSONPointer> = compile(&query).find(&json);
 
         // Expect exactly one match at path ["foo","bar"], value = "val"
         assert_eq!(matches.len(), 1);
@@ -1144,7 +1141,7 @@ mod tests {
     #[test]
     fn dfa_construction() {
         let query = QueryBuilder::new().field("foo").field("bar").build();
-        let dfa = QueryDFA::from_query(&query);
+        let dfa = compile(&query);
 
         #[cfg(test)]
         println!("Constructed DFA for `{query}`:\n{dfa}");
@@ -1169,8 +1166,7 @@ mod tests {
         let query =
             QueryBuilder::new().disjunction(vec![query_1, query_2]).build();
         let json = create_simple_test_json();
-        let matches: Vec<JSONPointer> =
-            QueryDFA::from_query(&query).find(&json);
+        let matches: Vec<JSONPointer> = compile(&query).find(&json);
 
         // Should have 2 matches
         assert_eq!(matches.len(), 2);
@@ -1181,8 +1177,7 @@ mod tests {
         // Query: baz[1]
         let query = QueryBuilder::new().field("baz").index(1).build();
         let json = create_simple_test_json();
-        let matches: Vec<JSONPointer> =
-            QueryDFA::from_query(&query).find(&json);
+        let matches: Vec<JSONPointer> = compile(&query).find(&json);
         // Should have 1 match
         assert_eq!(matches.len(), 1);
         assert_eq!(matches[0].value, &Value::Number(2u64.into()));
@@ -1209,8 +1204,7 @@ mod tests {
         let query2 = QueryBuilder::new().field("nested").field("d").build();
         let query =
             QueryBuilder::new().disjunction(vec![query1, query2]).build();
-        let matches: Vec<JSONPointer> =
-            QueryDFA::from_query(&query).find(&json);
+        let matches: Vec<JSONPointer> = compile(&query).find(&json);
         assert_eq!(matches.len(), 2);
         let values: Vec<&Value> = matches.iter().map(|m| m.value).collect();
         assert!(values.contains(&&Value::Null));
@@ -1223,8 +1217,7 @@ mod tests {
         // Query: `baz[1:4]`
         let query: Query = QueryBuilder::new().field("baz").range(1..4).build();
 
-        let matches: Vec<JSONPointer> =
-            QueryDFA::from_query(&query).find(&json);
+        let matches: Vec<JSONPointer> = compile(&query).find(&json);
         // Expect [2, 3, 4]
         assert_eq!(matches.len(), 3);
         assert_eq!(matches[0].value, &Value::Number(2u64.into()));
@@ -1238,8 +1231,7 @@ mod tests {
         // Query: `baz[:]` => equivalent to `baz[*]`
         let query: Query = QueryBuilder::new().field("baz").range(..).build();
 
-        let matches: Vec<JSONPointer> =
-            QueryDFA::from_query(&query).find(&json);
+        let matches: Vec<JSONPointer> = compile(&query).find(&json);
         // Expect [1, 2, 3, 4, 5]
         assert_eq!(matches.len(), 5);
         assert_eq!(matches[0].value, &Value::Number(1u64.into()));
@@ -1255,8 +1247,7 @@ mod tests {
         // Query: `baz[:2]`
         let query: Query = QueryBuilder::new().field("baz").range(..2).build();
 
-        let matches: Vec<JSONPointer> =
-            QueryDFA::from_query(&query).find(&json);
+        let matches: Vec<JSONPointer> = compile(&query).find(&json);
         // Expect [0, 1]
         assert_eq!(matches.len(), 2);
         assert_eq!(matches[0].value, &Value::Number(1u64.into()));
@@ -1269,8 +1260,7 @@ mod tests {
         // Query: `baz[2:]`
         let query: Query = QueryBuilder::new().field("baz").range(2..).build();
 
-        let matches: Vec<JSONPointer> =
-            QueryDFA::from_query(&query).find(&json);
+        let matches: Vec<JSONPointer> = compile(&query).find(&json);
         // Expect [3, 4, 5]
         assert_eq!(matches.len(), 3);
         assert_eq!(matches[0].value, &Value::Number(3u64.into()));
@@ -1284,8 +1274,7 @@ mod tests {
         // Query: `baz[1:1]`
         let query: Query = QueryBuilder::new().field("baz").range(1..1).build();
 
-        let matches: Vec<JSONPointer> =
-            QueryDFA::from_query(&query).find(&json);
+        let matches: Vec<JSONPointer> = compile(&query).find(&json);
         // Expect empty result set
         assert_eq!(matches.len(), 0);
     }
@@ -1296,8 +1285,7 @@ mod tests {
 
         // Query: `baz[*]`
         let query = QueryBuilder::new().field("baz").array_wildcard().build();
-        let matches: Vec<JSONPointer> =
-            QueryDFA::from_query(&query).find(&json);
+        let matches: Vec<JSONPointer> = compile(&query).find(&json);
 
         // Expected [1, 2, 3, 4, 5]
         assert_eq!(matches.len(), 5);
@@ -1313,8 +1301,7 @@ mod tests {
         let json = create_simple_test_json();
         // Query: `other?`
         let query = QueryBuilder::new().field("other").optional().build();
-        let matches: Vec<JSONPointer> =
-            QueryDFA::from_query(&query).find(&json);
+        let matches: Vec<JSONPointer> = compile(&query).find(&json);
 
         // Expected [(root object), 42]
         assert_eq!(matches.len(), 2);
@@ -1329,8 +1316,7 @@ mod tests {
         let q1 = QueryBuilder::new().field("baz").range(..3).build();
         let q2 = QueryBuilder::new().field("baz").range(1..).build();
         let query = QueryBuilder::new().disjunction(vec![q1, q2]).build();
-        let matches: Vec<JSONPointer> =
-            QueryDFA::from_query(&query).find(&json);
+        let matches: Vec<JSONPointer> = compile(&query).find(&json);
         // Only expected matches [1, 2, 3, 4, 5]
         assert_eq!(
             5,
@@ -1352,7 +1338,7 @@ mod tests {
             .build();
 
         // Build DFA and inspect constructed ranges
-        let dfa = QueryDFA::from_query(&query);
+        let dfa = compile(&query);
         println!("Constructed DFA: {dfa}");
         check_no_range_overlaps(&dfa);
     }
@@ -1368,7 +1354,7 @@ mod tests {
             .build();
 
         // Build DFA and inspect constructed ranges
-        let dfa = QueryDFA::from_query(&query);
+        let dfa = compile(&query);
         println!("Constructed DFA: {dfa}");
         check_no_range_overlaps(&dfa);
     }
@@ -1384,7 +1370,7 @@ mod tests {
             .build();
 
         // Build DFA and inspect constructed ranges
-        let dfa = QueryDFA::from_query(&query);
+        let dfa = compile(&query);
         println!("Constructed DFA: {dfa}");
         check_no_range_overlaps(&dfa);
     }
@@ -1394,8 +1380,7 @@ mod tests {
         let json = create_nested_test_json();
         // Query: `*.c`
         let query = QueryBuilder::new().field_wildcard().field("c").build();
-        let matches: Vec<JSONPointer> =
-            QueryDFA::from_query(&query).find(&json);
+        let matches: Vec<JSONPointer> = compile(&query).find(&json);
         assert_eq!(matches.len(), 0);
     }
 
@@ -1409,8 +1394,7 @@ mod tests {
             .field_wildcard()
             .field("c")
             .build();
-        let matches: Vec<JSONPointer> =
-            QueryDFA::from_query(&query).find(&json);
+        let matches: Vec<JSONPointer> = compile(&query).find(&json);
 
         assert_ne!(matches.len(), 0);
         assert_eq!(matches.len(), 1);
@@ -1426,8 +1410,7 @@ mod tests {
             .field_wildcard()
             .field("c")
             .build();
-        let matches: Vec<JSONPointer> =
-            QueryDFA::from_query(&query).find(&json);
+        let matches: Vec<JSONPointer> = compile(&query).find(&json);
 
         assert_ne!(matches.len(), 0);
         assert_eq!(matches.len(), 1);
@@ -1449,8 +1432,7 @@ mod tests {
 
         // Query: `c*`
         let query = QueryBuilder::new().field("c").kleene_star().build();
-        let matches: Vec<JSONPointer> =
-            QueryDFA::from_query(&query).find(&json);
+        let matches: Vec<JSONPointer> = compile(&query).find(&json);
 
         assert_ne!(matches.len(), 0);
 
@@ -1484,8 +1466,7 @@ mod tests {
         // Query: `c.*.c`
         let query =
             QueryBuilder::new().field_wildcard().field("c").field("c").build();
-        let matches: Vec<JSONPointer> =
-            QueryDFA::from_query(&query).find(&json);
+        let matches: Vec<JSONPointer> = compile(&query).find(&json);
         assert_ne!(matches.len(), 0);
         assert_eq!(matches.len(), 1);
     }
@@ -1502,8 +1483,7 @@ mod tests {
             .field("c")
             .optional()
             .build();
-        let matches: Vec<JSONPointer> =
-            QueryDFA::from_query(&query).find(&json);
+        let matches: Vec<JSONPointer> = compile(&query).find(&json);
         assert_ne!(matches.len(), 0);
         assert_eq!(matches.len(), 4);
     }
@@ -1512,8 +1492,7 @@ mod tests {
     fn empty_query() {
         let json = create_simple_test_json();
         let query = QueryBuilder::new().build();
-        let matches: Vec<JSONPointer> =
-            QueryDFA::from_query(&query).find(&json);
+        let matches: Vec<JSONPointer> = compile(&query).find(&json);
         assert_ne!(matches.len(), 0);
         assert_eq!(matches.len(), 1); // identity
     }
@@ -1540,7 +1519,7 @@ mod tests {
             .kleene_star()
             .field("type")
             .build();
-        let result = QueryDFA::from_query(&query).find(&json);
+        let result = compile(&query).find(&json);
 
         assert_eq!(result.len(), 3);
     }
@@ -1557,8 +1536,7 @@ mod tests {
             .unwrap();
         let query: Query = "**.[*]".parse().expect("failed to parse query");
 
-        let matches: Vec<JSONPointer> =
-            QueryDFA::from_query(&query).find(&json);
+        let matches: Vec<JSONPointer> = compile(&query).find(&json);
 
         assert_ne!(matches.len(), 0);
         assert_eq!(matches.len(), 2);
@@ -1578,8 +1556,7 @@ mod tests {
             .unwrap();
         let query: Query = "*.*".parse().expect("failed to parse query");
 
-        let matches: Vec<JSONPointer> =
-            QueryDFA::from_query(&query).find(&json);
+        let matches: Vec<JSONPointer> = compile(&query).find(&json);
 
         assert_ne!(matches.len(), 0);
         assert_eq!(matches.len(), 1);
@@ -1602,8 +1579,7 @@ mod tests {
         println!("Input Value:\n\t{json:?}\n");
 
         let query: Query = "*.*".parse().expect("failed to parse query");
-        let matches: Vec<JSONPointer> =
-            QueryDFA::from_query(&query).find(&json);
+        let matches: Vec<JSONPointer> = compile(&query).find(&json);
 
         assert_eq!(matches.len(), 0);
     }
@@ -1619,8 +1595,7 @@ mod tests {
         println!("Input Value:\n\t{json:?}\n");
 
         let query: Query = "[*]*".parse().expect("failed to parse query");
-        let matches: Vec<JSONPointer> =
-            QueryDFA::from_query(&query).find(&json);
+        let matches: Vec<JSONPointer> = compile(&query).find(&json);
 
         assert_ne!(matches.len(), 0);
 
@@ -1647,8 +1622,7 @@ mod tests {
 
         let query: Query =
             "**.[*]*.[*]".parse().expect("failed to parse query");
-        let matches: Vec<JSONPointer> =
-            QueryDFA::from_query(&query).find(&json);
+        let matches: Vec<JSONPointer> = compile(&query).find(&json);
 
         assert_ne!(matches.len(), 0);
 
@@ -1668,8 +1642,7 @@ mod tests {
 
         let query: Query =
             "x.(y | z.t)".parse().expect("failed to parse query");
-        let matches: Vec<JSONPointer> =
-            QueryDFA::from_query(&query).find(&json);
+        let matches: Vec<JSONPointer> = compile(&query).find(&json);
         assert_ne!(matches.len(), 0);
         assert_eq!(matches.len(), 2);
     }
@@ -1704,8 +1677,7 @@ mod tests {
 
         let query: Query =
             "**.[*]*.[*]".parse().expect("failed to parse query");
-        let matches: Vec<JSONPointer> =
-            QueryDFA::from_query(&query).find(&json);
+        let matches: Vec<JSONPointer> = compile(&query).find(&json);
 
         assert_ne!(matches.len(), 0);
         assert_eq!(matches.len(), 1);
@@ -1741,8 +1713,7 @@ mod tests {
 
         let query: Query =
             "(* | [*])*.[*]".parse().expect("failed to parse query");
-        let matches: Vec<JSONPointer> =
-            QueryDFA::from_query(&query).find(&json);
+        let matches: Vec<JSONPointer> = compile(&query).find(&json);
 
         assert_ne!(matches.len(), 0);
         assert_eq!(matches.len(), 5);
@@ -1762,8 +1733,7 @@ mod tests {
 
         let query: Query =
             r#""/activities""#.parse().expect("failed to parse query");
-        let matches: Vec<JSONPointer> =
-            QueryDFA::from_query(&query).find(&json);
+        let matches: Vec<JSONPointer> = compile(&query).find(&json);
 
         assert_eq!(matches.len(), 1);
         assert_eq!(
@@ -1788,8 +1758,7 @@ mod tests {
 
         let query: Query =
             r#"paths."/activities""#.parse().expect("failed to parse query");
-        let matches: Vec<JSONPointer> =
-            QueryDFA::from_query(&query).find(&json);
+        let matches: Vec<JSONPointer> = compile(&query).find(&json);
 
         assert_eq!(matches.len(), 1);
         assert_eq!(
@@ -1818,8 +1787,7 @@ mod tests {
         // Use ** to recursively find the key
         let query: Query =
             r#"**."/activities""#.parse().expect("failed to parse query");
-        let matches: Vec<JSONPointer> =
-            QueryDFA::from_query(&query).find(&json);
+        let matches: Vec<JSONPointer> = compile(&query).find(&json);
 
         assert_eq!(matches.len(), 1);
         assert_eq!(
@@ -1840,8 +1808,7 @@ mod tests {
 
         // Quoted "a.b" should match the literal key "a.b", not the path a → b
         let query: Query = r#""a.b""#.parse().expect("failed to parse query");
-        let matches: Vec<JSONPointer> =
-            QueryDFA::from_query(&query).find(&json);
+        let matches: Vec<JSONPointer> = compile(&query).find(&json);
 
         assert_eq!(matches.len(), 1);
         assert_eq!(matches[0].value, &Value::Number(42u64.into()));
@@ -1856,8 +1823,7 @@ mod tests {
 
         let query: Query =
             r#""my key""#.parse().expect("failed to parse query");
-        let matches: Vec<JSONPointer> =
-            QueryDFA::from_query(&query).find(&json);
+        let matches: Vec<JSONPointer> = compile(&query).find(&json);
 
         assert_eq!(matches.len(), 1);
         assert_eq!(matches[0].value, &Value::Str(Cow::Borrowed("value")));
@@ -1880,8 +1846,7 @@ mod tests {
         let query: Query = r#"paths.("/activities" | "/users")"#
             .parse()
             .expect("failed to parse query");
-        let matches: Vec<JSONPointer> =
-            QueryDFA::from_query(&query).find(&json);
+        let matches: Vec<JSONPointer> = compile(&query).find(&json);
 
         assert_eq!(matches.len(), 2);
     }
@@ -1895,7 +1860,11 @@ mod tests {
         json: &'a Value<'a>,
         query: &Query,
     ) -> Vec<JSONPointer<'a>> {
-        let dfa = QueryDFA::from_query_ignore_case(query);
+        let dfa = QueryDFA::builder()
+            .ignore_case(true)
+            .unbounded()
+            .build_from_query(query)
+            .expect("unbounded build");
         DFAQueryEngine::find_with_dfa(json, &dfa)
     }
 
@@ -1993,7 +1962,8 @@ mod tests {
     #[test]
     fn bounded_build_rejects_exponential_query() {
         let query = pathological_query(8); // 513 states unbounded
-        let result = QueryDFA::from_query_bounded(&query, 100);
+        let result =
+            QueryDFA::builder().max_states(100).build_from_query(&query);
         assert_eq!(result.unwrap_err(), StateLimitExceeded { limit: 100 });
     }
 
@@ -2002,25 +1972,44 @@ mod tests {
         // 513 states unbounded: a budget of exactly 513 must succeed, and
         // 512 must fail (budget n permits at most n states).
         let query = pathological_query(8);
-        assert!(QueryDFA::from_query_bounded(&query, 513).is_ok());
-        assert!(QueryDFA::from_query_bounded(&query, 512).is_err());
+        assert!(
+            QueryDFA::builder()
+                .max_states(513)
+                .build_from_query(&query)
+                .is_ok()
+        );
+        assert!(
+            QueryDFA::builder()
+                .max_states(512)
+                .build_from_query(&query)
+                .is_err()
+        );
     }
 
     #[test]
     fn bounded_build_zero_budget_always_fails() {
         let simple: Query = "a".parse().expect("valid query");
-        assert!(QueryDFA::from_query_bounded(&simple, 0).is_err());
+        assert!(
+            QueryDFA::builder()
+                .max_states(0)
+                .build_from_query(&simple)
+                .is_err()
+        );
 
         // The empty query's one-state fast path must honor the budget too.
         let empty: Query = "".parse().expect("valid query");
-        assert!(QueryDFA::from_query_bounded(&empty, 0).is_err());
-        assert!(QueryDFA::from_query_bounded(&empty, 1).is_ok());
+        assert!(
+            QueryDFA::builder().max_states(0).build_from_query(&empty).is_err()
+        );
+        assert!(
+            QueryDFA::builder().max_states(1).build_from_query(&empty).is_ok()
+        );
     }
 
     #[test]
     fn bounded_str_constructor_reports_both_error_kinds() {
         assert!(matches!(
-            QueryDFA::from_query_str_bounded("unclosed\"", 1000),
+            QueryDFA::builder().max_states(1000).build("unclosed\""),
             Err(QueryCompileError::Parse(_))
         ));
         let mut q = String::from("(a|b)*.a");
@@ -2028,32 +2017,45 @@ mod tests {
             q.push_str(".(a|b)");
         }
         assert!(matches!(
-            QueryDFA::from_query_str_bounded(&q, 100),
+            QueryDFA::builder().max_states(100).build(&q),
             Err(QueryCompileError::StateLimit(_))
         ));
-        assert!(QueryDFA::from_query_str_bounded("users[*].name", 100).is_ok());
+        assert!(
+            QueryDFA::builder().max_states(100).build("users[*].name").is_ok()
+        );
     }
 
     #[test]
     fn bounded_build_succeeds_within_budget() {
         let query = pathological_query(8);
-        let dfa = QueryDFA::from_query_bounded(&query, 1000)
+        let dfa = QueryDFA::builder()
+            .max_states(1000)
+            .build_from_query(&query)
             .expect("513 states fit in a 1000-state budget");
         assert_eq!(dfa.num_states, 513);
 
         // The bounded DFA behaves identically to the unbounded one.
         let json: Value =
             serde_json::from_str(r#"{"a": {"a": {"a": 1}}}"#).expect("json");
-        let unbounded = QueryDFA::from_query(&query);
+        let unbounded = compile(&query);
         assert_eq!(dfa.find(&json).len(), unbounded.find(&json).len());
     }
 
     #[test]
     fn bounded_build_ignore_case_respects_budget() {
         let query = pathological_query(8);
-        let result = QueryDFA::from_query_bounded_ignore_case(&query, 100);
+        let result = QueryDFA::builder()
+            .ignore_case(true)
+            .max_states(100)
+            .build_from_query(&query);
         assert!(result.is_err());
-        assert!(QueryDFA::from_query_bounded_ignore_case(&query, 1000).is_ok());
+        assert!(
+            QueryDFA::builder()
+                .ignore_case(true)
+                .max_states(1000)
+                .build_from_query(&query)
+                .is_ok()
+        );
     }
 
     #[test]
@@ -2063,7 +2065,9 @@ mod tests {
             r#"{"users": [{"name": "a"}, {"name": "b"}]}"#,
         )
         .expect("json");
-        let dfa = QueryDFA::from_query_bounded(&query, 1 << 20)
+        let dfa = QueryDFA::builder()
+            .max_states(1 << 20)
+            .build_from_query(&query)
             .expect("simple query is far below any realistic budget");
         assert_eq!(dfa.find(&json).len(), 2);
     }
@@ -2078,11 +2082,11 @@ mod tests {
         let json: Value = serde_json::from_str(input).expect("hardcoded json");
 
         let query = format!("arr.[{}]", usize::MAX);
-        let dfa = QueryDFA::from_query_str(&query).expect("valid query");
+        let dfa = QueryDFA::new(&query).expect("valid query");
         assert_eq!(dfa.find(&json).len(), 0);
 
         // Sanity: a normal index on the same document still matches.
-        let dfa = QueryDFA::from_query_str("arr.[2]").expect("valid query");
+        let dfa = QueryDFA::new("arr.[2]").expect("valid query");
         assert_eq!(dfa.find(&json).len(), 1);
     }
 
@@ -2094,7 +2098,7 @@ mod tests {
         let json: Value = serde_json::from_str(input).expect("hardcoded json");
 
         let query = format!("arr.([{}] | [0:2])", usize::MAX);
-        let dfa = QueryDFA::from_query_str(&query).expect("valid query");
+        let dfa = QueryDFA::new(&query).expect("valid query");
         let matches = dfa.find(&json);
 
         assert_eq!(matches.len(), 2);
@@ -2137,7 +2141,7 @@ mod tests {
         let input = r#"{ "foo": [ {"x": 1}, {"x": 2} ] }"#;
         let json: Value = serde_json::from_str(input).expect("hardcoded json");
 
-        let dfa = QueryDFA::from_query_str("foo.[*].x").expect("valid query");
+        let dfa = QueryDFA::new("foo.[*].x").expect("valid query");
         let matches = DFAQueryEngine::find_with_dfa(&json, &dfa);
 
         assert_eq!(matches.len(), 2);
@@ -2160,7 +2164,9 @@ mod tests {
         let input = r#"{ "Foo": { "BAR": "found" } }"#;
         let json: Value = serde_json::from_str(input).expect("hardcoded json");
 
-        let dfa = QueryDFA::from_query_str_ignore_case("foo.bar")
+        let dfa = QueryDFA::builder()
+            .ignore_case(true)
+            .build("foo.bar")
             .expect("valid query");
         let matches = DFAQueryEngine::find_with_dfa(&json, &dfa);
 
@@ -2175,8 +2181,7 @@ mod tests {
 
         // Case-sensitive (default) should only match exact case
         let query = QueryBuilder::new().field("foo").build();
-        let matches: Vec<JSONPointer> =
-            QueryDFA::from_query(&query).find(&json);
+        let matches: Vec<JSONPointer> = compile(&query).find(&json);
 
         assert_eq!(matches.len(), 1);
         assert_eq!(matches[0].value, &Value::Number(2u64.into()));
@@ -2192,8 +2197,7 @@ mod tests {
             {"name": "a"}, {"name": "b"}, {"name": "c"}, {"name": "d"}
         ]}"#;
         let json: Value = serde_json::from_str(input).expect("hardcoded json");
-        let dfa =
-            QueryDFA::from_query_str("users.[*].name").expect("valid query");
+        let dfa = QueryDFA::new("users.[*].name").expect("valid query");
 
         let all = dfa.find(&json);
         assert_eq!(all.len(), 4);
@@ -2215,8 +2219,7 @@ mod tests {
             {"name": "a"}, {"name": "b"}, {"name": "c"}
         ]}"#;
         let json: Value = serde_json::from_str(input).expect("hardcoded json");
-        let dfa =
-            QueryDFA::from_query_str("users.[*].name").expect("valid query");
+        let dfa = QueryDFA::new("users.[*].name").expect("valid query");
 
         // The visitor must not be invoked again after it breaks.
         let mut calls = 0;
@@ -2232,7 +2235,7 @@ mod tests {
     fn visit_with_dfa_continue_visits_all() {
         let input = r#"{ "a": 1, "b": 2, "c": 3 }"#;
         let json: Value = serde_json::from_str(input).expect("hardcoded json");
-        let dfa = QueryDFA::from_query_str("*").expect("valid query");
+        let dfa = QueryDFA::new("*").expect("valid query");
 
         let mut calls = 0;
         let flow: ControlFlow<()> =

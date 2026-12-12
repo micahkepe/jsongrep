@@ -530,7 +530,7 @@ For repeated queries, compile the DFA once and reuse it:
 ```rust
 use jsongrep::query::QueryDFA;
 
-let dfa = QueryDFA::from_query_str("users[*].name")?;
+let dfa = QueryDFA::new("users[*].name")?;
 let results = dfa.find(&json);
 ```
 
@@ -545,7 +545,7 @@ let query = QueryBuilder::new()
     .field("name")
     .build();
 
-let dfa = QueryDFA::from_query(&query);
+let dfa = QueryDFA::builder().build_from_query(&query)?;
 let results = dfa.find(&json);
 ```
 

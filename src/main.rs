@@ -28,14 +28,6 @@ use jsongrep::{
     query::{Query, QueryDFA},
 };
 
-/// Ceiling on DFA states during query compilation. Subset construction is
-/// worst-case exponential in the query length, so a short adversarial query
-/// could otherwise consume unbounded time and memory; past this budget `jg`
-/// reports "query is too complex" instead. 2^18 states keeps the worst-case
-/// abort around a second while remaining orders of magnitude beyond any
-/// realistic query (which needs tens of states).
-const DEFAULT_MAX_DFA_STATES: usize = 1 << 18;
-
 /// Query an input JSON document against a jsongrep query.
 #[derive(Parser)]
 #[command(
@@ -380,15 +372,9 @@ fn run(mut args: Args) -> Result<bool> {
                 raw_query.parse().with_context(|| "Failed to parse query")?
             };
 
-            // Compile the DFA once; run it against every input.
-            let dfa = if args.ignore_case {
-                QueryDFA::from_query_bounded_ignore_case(
-                    &query,
-                    DEFAULT_MAX_DFA_STATES,
-                )
-            } else {
-                QueryDFA::from_query_bounded(&query, DEFAULT_MAX_DFA_STATES)
-            }?;
+            let dfa = QueryDFA::builder()
+                .ignore_case(args.ignore_case)
+                .build_from_query(&query)?;
 
             if args.count || args.depth {
                 args.no_display = true;
