@@ -352,10 +352,7 @@ JSONPath-inspired query language for JSON, YAML, TOML, and other serialization f
 Usage: jg [OPTIONS] <QUERY> [FILE]...
        jg [OPTIONS] --files [PATH]...
        jg [OPTIONS] --depth [FILE]...
-       jg generate <COMMAND>
-
-Commands:
-  generate  Generate additional documentation and/or completions
+       jg --generate <KIND>
 
 Arguments:
   [QUERY] [FILE]...  The query string (e.g., "**.name"), then the files to search (STDIN if none)
@@ -378,6 +375,7 @@ Options:
   -q, --quiet               Quiet: write nothing to stdout; communicate via the exit status only (errors still print to stderr)
   -f, --format <FORMAT>     Input format (auto-detects from file extension if omitted) [default: auto] [possible values: auto, json, jsonl, yaml, toml, cbor, msgpack]
   -o, --output <OUTPUT>     Output format (auto-detects from file extension if omitted) [default: auto] [possible values: auto, json, jsonl, yaml, toml, cbor, msgpack]
+      --generate <KIND>     Write a man page or shell completions to stdout, then exit [possible values: man, bash, zsh, fish, powershell, elvish]
   -h, --help                Print help (see more with '--help')
   -V, --version             Print version
 ```
@@ -558,17 +556,18 @@ More examples in the [examples](./examples) directory.
 > [!NOTE]
 > Installed automatically with most package managers.
 
-Generate completions with `jg generate shell <SHELL>`:
+Generate completions with `jg --generate <SHELL>` (`bash`, `zsh`, `fish`,
+`powershell` or `elvish`):
 
 ```bash
 # Bash
-jg generate shell bash > /etc/bash_completion.d/jg.bash
+jg --generate bash > /etc/bash_completion.d/jg.bash
 
 # Zsh
-jg generate shell zsh > ~/.zsh/completions/_jg
+jg --generate zsh > ~/.zsh/completions/_jg
 
 # Fish
-jg generate shell fish > ~/.config/fish/completions/jg.fish
+jg --generate fish > ~/.config/fish/completions/jg.fish
 ```
 
 ## Man Pages
@@ -577,7 +576,7 @@ jg generate shell fish > ~/.config/fish/completions/jg.fish
 > Installed automatically with most package managers.
 
 ```bash
-jg generate man -o ~/.local/share/man/man1/
+jg --generate man > ~/.local/share/man/man1/jg.1
 man jg
 ```
 

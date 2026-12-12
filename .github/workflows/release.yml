@@ -129,9 +129,9 @@ jobs:
         run: |
           binary="target/${{ matrix.target }}/release/jg${{ matrix.ext }}"
           mkdir -p completions man
-          "$binary" generate man --output-dir man
+          "$binary" --generate man > man/jg.1
           for sh in bash fish zsh; do
-            "$binary" generate shell "$sh" > "completions/jg.$sh"
+            "$binary" --generate "$sh" > "completions/jg.$sh"
           done
       - name: Create archive
         if: matrix.os != 'windows-latest'
