@@ -14,6 +14,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   case-insensitively (`ignore_case`), with a different state budget
   (`max_states`, `unbounded`), or from a `Query` (`build_from_query`). Both cap
   determinization at `DEFAULT_MAX_DFA_STATES` (2^18) states by default.
+- `QueryDFA::for_each_match_in_element(index, &json, visit)` searches `json`
+  as if it were element `index` of a top-level array, so a stream of records
+  (such as JSONL) can be searched one record at a time with the same paths and
+  matches as the whole array, without allocating per record.
 - A `cli` feature, on by default, builds the `jg` binary. Library users can
   set `default-features = false` to depend on only `pest`, `serde` and
   `serde_json_borrow` instead of also compiling `clap`, `ignore`, `globset`,
