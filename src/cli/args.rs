@@ -1,6 +1,6 @@
 //! Command-line arguments, and what they ask `jg` to do.
 
-use std::path::PathBuf;
+use std::{ffi::OsString, path::PathBuf};
 
 use anyhow::Result;
 use clap::{ArgAction, Parser, Subcommand};
@@ -15,20 +15,26 @@ use super::{format::Format, search::Report};
     about,
     arg_required_else_help = true,
     long_about = None,
-    disable_help_subcommand = true
+    disable_help_subcommand = true,
+    override_usage = "jg [OPTIONS] <QUERY> [FILE]...
+       jg [OPTIONS] --files [PATH]...
+       jg [OPTIONS] --depth [FILE]...
+       jg generate <COMMAND>"
 )]
 #[expect(clippy::struct_excessive_bools, reason = "CLI flags.")]
 pub struct Args {
     /// Optional subcommands.
     #[command(subcommand)]
     pub command: Option<Commands>,
-    /// Query string (e.g., "**.name").
-    pub query: Option<String>,
-    #[arg(value_name = "FILE")]
-    /// Optional path(s) to file(s). If omitted, reads from STDIN. With
-    /// multiple files, the query is compiled once and run against each
-    /// file, with a file heading before each file's matches.
-    pub inputs: Vec<PathBuf>,
+    /// The query string (e.g., "**.name"), then the files to search (STDIN
+    /// if none).
+    ///
+    /// With multiple files, the query is
+    /// compiled once and run against each file, with a file heading before
+    /// each file's matches. With --files or --depth there is no query
+    /// string: every argument is a path.
+    #[arg(value_name = "QUERY] [FILE")]
+    pub positionals: Vec<OsString>,
     /// Include or exclude files and directories for searching that match the given glob.
     ///
     /// Does not filter explicitly named files, only directory entries.
@@ -143,26 +149,34 @@ pub enum Mode {
 }
 
 impl Args {
-    /// Decides what this run does.
+    /// Decides what this run does, and takes the paths it was given.
     ///
-    /// `--files` and `--depth` take no query string, but clap parses the
-    /// first positional argument into `query` anyway, so it is moved to the
-    /// front of `inputs`.
+    /// The positional arguments are a query string followed by paths, except
+    /// with `--files` and `--depth`, which take no query string.
     ///
     /// # Errors
     ///
-    /// Returns an error when a search has no query string.
-    pub fn take_mode(&mut self) -> Result<Mode> {
-        if self.files || self.depth {
-            if let Some(path) = self.query.take() {
-                self.inputs.insert(0, PathBuf::from(path));
-            }
-            return Ok(if self.files { Mode::ListFiles } else { Mode::Depth });
-        }
-        let query = self.query.take().ok_or_else(|| {
-            anyhow::anyhow!("Query string required unless using subcommand")
-        })?;
-        Ok(Mode::Search(query))
+    /// Returns an error when a search has no query string, or one that is
+    /// not valid UTF-8.
+    pub fn take_mode(&mut self) -> Result<(Mode, Vec<PathBuf>)> {
+        let mut args = std::mem::take(&mut self.positionals).into_iter();
+        let mode = if self.files {
+            Mode::ListFiles
+        } else if self.depth {
+            Mode::Depth
+        } else {
+            let query = args.next().ok_or_else(|| {
+                anyhow::anyhow!("Query string required unless using subcommand")
+            })?;
+            let query = query.into_string().map_err(|query| {
+                anyhow::anyhow!(
+                    "Query string is not valid UTF-8: {}",
+                    query.display()
+                )
+            })?;
+            Mode::Search(query)
+        };
+        Ok((mode, args.map(PathBuf::from).collect()))
     }
 
     /// What to report about each input's matches. `-q` wins over `-l`,

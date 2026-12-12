@@ -43,9 +43,9 @@ pub fn run(mut args: Args) -> Result<bool> {
         return Ok(true);
     }
 
-    let mode = args.take_mode()?;
+    let (mode, paths) = args.take_mode()?;
     let inputs = inputs::resolve(
-        std::mem::take(&mut args.inputs),
+        paths,
         args.glob.as_deref(),
         matches!(mode, Mode::ListFiles),
     )?;

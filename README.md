@@ -349,14 +349,16 @@ cargo install jsongrep --no-default-features
 ```
 JSONPath-inspired query language for JSON, YAML, TOML, and other serialization formats
 
-Usage: jg [OPTIONS] [QUERY] [FILE]... [COMMAND]
+Usage: jg [OPTIONS] <QUERY> [FILE]...
+       jg [OPTIONS] --files [PATH]...
+       jg [OPTIONS] --depth [FILE]...
+       jg generate <COMMAND>
 
 Commands:
   generate  Generate additional documentation and/or completions
 
 Arguments:
-  [QUERY]    Query string (e.g., "**.name")
-  [FILE]...  Optional path(s) to file(s). If omitted, reads from STDIN. With multiple files, the query is compiled once and run against each file, with a file heading before each file's matches
+  [QUERY] [FILE]...  The query string (e.g., "**.name"), then the files to search (STDIN if none)
 
 Options:
   -g, --glob <GLOB>         Include or exclude files and directories for searching that match the given glob
