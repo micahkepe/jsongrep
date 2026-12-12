@@ -19,14 +19,13 @@ use std::{
     path::PathBuf,
 };
 
-use jsongrep::{
-    cli::{
-        Format, WriteOptions, depth, for_each_jsonl_match, is_broken_pipe,
-        with_json, write_colored_result,
-    },
-    commands,
-    query::{Query, QueryDFA},
+mod cli;
+
+use cli::{
+    Format, WriteOptions, depth, for_each_jsonl_match, is_broken_pipe,
+    with_json, write_colored_result,
 };
+use jsongrep::query::{Query, QueryDFA};
 
 /// Query an input JSON document against a jsongrep query.
 #[derive(Parser)]
@@ -206,7 +205,7 @@ fn run(mut args: Args) -> Result<bool> {
                     generate(shell, &mut cmd, "jg", &mut stdout().lock());
                 }
                 GenerateCommand::Man { output_dir } => {
-                    commands::generate::generate_man_pages(
+                    cli::generate::generate_man_pages(
                         &Args::command(),
                         output_dir,
                     )?;

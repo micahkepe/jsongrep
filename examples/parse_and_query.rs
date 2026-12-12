@@ -9,12 +9,25 @@
 
 use jsongrep::{
     Value,
-    cli::{WriteOptions, write_colored_result},
-    query::{Query, QueryDFA},
+    query::{JSONPointer, Query, QueryDFA},
 };
 use std::io::{self, BufWriter, Write};
 
-fn main() -> anyhow::Result<()> {
+/// Writes each match as its dotted path followed by its value as JSON.
+fn print_matches<W: Write>(
+    writer: &mut W,
+    results: &[JSONPointer<'_>],
+) -> io::Result<()> {
+    for result in results {
+        let path: Vec<String> =
+            result.path.iter().map(ToString::to_string).collect();
+        let value = serde_json::to_string(result.value)?;
+        writeln!(writer, "{}: {value}", path.join("."))?;
+    }
+    Ok(())
+}
+
+fn main() -> io::Result<()> {
     let input = r#"{
         "users": [
             { "name": "Alice", "role": "admin" },
@@ -32,22 +45,7 @@ fn main() -> anyhow::Result<()> {
     writer.write_all(b"users[*].name results (via grep):\n")?;
     let results = jsongrep::grep(&json, "users[*].name").expect("valid query");
 
-    for result in &results {
-        // `write_colored_result` returns Ok(false) when the output pipe has
-        // been closed (e.g. piping into `head`), so callers can stop early.
-        if !write_colored_result(
-            &mut writer,
-            result.value,
-            &result.path,
-            &WriteOptions {
-                pretty: true,
-                show_path: true,
-                ..Default::default()
-            },
-        )? {
-            break;
-        }
-    }
+    print_matches(&mut writer, &results)?;
     writer.write_all(b"\n")?;
 
     // =========================================================================
@@ -66,20 +64,7 @@ fn main() -> anyhow::Result<()> {
     for doc in &docs {
         let json: Value = serde_json::from_str(doc).expect("valid JSON");
         let results = dfa.find(&json);
-        for result in &results {
-            if !write_colored_result(
-                &mut writer,
-                result.value,
-                &result.path,
-                &WriteOptions {
-                    pretty: true,
-                    show_path: true,
-                    ..Default::default()
-                },
-            )? {
-                break;
-            }
-        }
+        print_matches(&mut writer, &results)?;
     }
     writer.write_all(b"\n")?;
 
@@ -96,20 +81,7 @@ fn main() -> anyhow::Result<()> {
     let results = dfa.find(&json);
 
     writer.write_all(b"users[*].* results (via AST):\n")?;
-    for result in &results {
-        if !write_colored_result(
-            &mut writer,
-            result.value,
-            &result.path,
-            &WriteOptions {
-                pretty: true,
-                show_path: true,
-                ..Default::default()
-            },
-        )? {
-            break;
-        }
-    }
+    print_matches(&mut writer, &results)?;
 
     Ok(())
 }

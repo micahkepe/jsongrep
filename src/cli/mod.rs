@@ -1,4 +1,6 @@
-//! CLI utilities.
+//! Implementation of the `jg` binary: reading inputs and writing matches.
+
+pub mod generate;
 
 use anyhow::{Context as _, Result};
 use colored::Colorize;
@@ -9,7 +11,7 @@ use std::io::{self, BufRead, ErrorKind, IsTerminal as _, Read, Write};
 use std::ops::ControlFlow;
 use std::path::PathBuf;
 
-use crate::query::{JSONPointer, PathType, QueryDFA};
+use jsongrep::query::{JSONPointer, PathType, QueryDFA};
 
 /// Minimum file size for which memory-mapping is attempted.
 ///
