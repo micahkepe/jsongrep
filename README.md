@@ -537,6 +537,19 @@ let dfa = QueryDFA::new("users[*].name")?;
 let results = dfa.find(&json);
 ```
 
+Compile several queries into one DFA to run them in one pass and see which of
+them matched each value:
+
+```rust
+use jsongrep::query::QueryDFA;
+
+let dfa = QueryDFA::builder().build_many(&["users[*].name", "users[*].*"])?;
+for m in dfa.find_with_queries(&json) {
+    // `m.queries` is [0, 1] for a name and [1] for any other field
+    println!("{:?}: {} {:?}", m.pointer.path, m.pointer.value, m.queries);
+}
+```
+
 Build queries programmatically with `QueryBuilder`:
 
 ```rust

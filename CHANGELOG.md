@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `QueryDFABuilder::build_many` and `build_many_from_queries` compile several
+  queries into one `QueryDFA`, so one walk of a document runs all of them.
+  `QueryDFA::find_with_queries` and `find_with_queries_limited` report each
+  matched value once with the indices of the queries that matched it.
+
 ## [0.11.0] - 2026-12-12
 
 ### Added

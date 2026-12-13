@@ -305,6 +305,104 @@ impl QueryNFA {
     }
 }
 
+/// The NFAs of one or more queries laid side by side, so that one subset
+/// construction determinizes all of them at once.
+///
+/// Every state remembers the query it came from, which is how the DFA learns
+/// which queries accept in each of its states. The states and the alphabet
+/// positions of query `i` come after those of the queries before it.
+#[derive(Debug, Default)]
+pub(super) struct QueryNFASet {
+    /// Total number of states across the member NFAs.
+    pub num_states: usize,
+
+    /// Transitions in the same shape as [`QueryNFA::transitions`], with
+    /// label indices and destinations offset into the shared numbering.
+    pub transitions: Vec<Vec<(usize, usize)>>,
+
+    /// The member NFAs' `pos_to_label`, one after the other.
+    pub pos_to_label: Vec<TransitionLabel>,
+
+    /// Start state of each member NFA, by query.
+    pub start_states: Vec<usize>,
+
+    /// Bitmap of accepting states.
+    pub is_accepting: Vec<bool>,
+
+    /// `state_query`\[state\] = index of the query the state belongs to.
+    /// Left empty for a single query.
+    pub state_query: Vec<usize>,
+}
+
+impl QueryNFASet {
+    /// Builds the NFA of every query and lays them side by side.
+    ///
+    /// # Panics
+    ///
+    /// Panics if a query contains [`Query::Regex`]; see
+    /// [`QueryNFA::from_query`].
+    pub fn from_queries(queries: &[Query]) -> Self {
+        let mut set = Self::default();
+        for (query_idx, query) in queries.iter().enumerate() {
+            let mut nfa = QueryNFA::from_query(query);
+            let state_offset = set.num_states;
+            let label_offset = set.pos_to_label.len();
+
+            // The empty-query NFA has no transition rows at all.
+            nfa.transitions.resize_with(nfa.num_states, Vec::new);
+            set.start_states.push(state_offset + nfa.start_state);
+            set.num_states += nfa.num_states;
+            // Only several queries need to tell their states apart.
+            if queries.len() > 1 {
+                set.state_query.resize(set.num_states, query_idx);
+            }
+            if query_idx == 0 {
+                // Nothing to offset: take the first NFA's tables as they are.
+                set.transitions = nfa.transitions;
+                set.pos_to_label = nfa.pos_to_label;
+                set.is_accepting = nfa.is_accepting;
+                continue;
+            }
+            for (label, dest) in nfa.transitions.iter_mut().flatten() {
+                *label += label_offset;
+                *dest += state_offset;
+            }
+            set.transitions.append(&mut nfa.transitions);
+            set.pos_to_label.append(&mut nfa.pos_to_label);
+            set.is_accepting.append(&mut nfa.is_accepting);
+        }
+        set
+    }
+
+    /// Whether `states`, a bitset over the shared numbering in 64-bit
+    /// blocks, holds an accepting state.
+    pub fn accepts(&self, states: &[u64]) -> bool {
+        self.is_accepting.iter().enumerate().any(|(i, &accepting)| {
+            accepting && states[i / 64] & (1 << (i % 64)) != 0
+        })
+    }
+
+    /// The queries, ascending and without duplicates, that have an accepting
+    /// state in `states`, a bitset over the shared numbering in 64-bit
+    /// blocks.
+    pub fn accepting_queries(&self, states: &[u64]) -> Vec<usize> {
+        let mut queries = Vec::new();
+        for (block_idx, &block) in states.iter().enumerate() {
+            let mut bits = block;
+            while bits != 0 {
+                let state = block_idx * 64 + bits.trailing_zeros() as usize;
+                bits &= bits - 1;
+                if self.is_accepting[state] {
+                    queries.push(self.state_query[state]);
+                }
+            }
+        }
+        // States are numbered query by query, so the indices arrive sorted.
+        queries.dedup();
+        queries
+    }
+}
+
 /// Recursively determines whether the empty word is a member of L(e').
 pub fn contains_empty_word(query: &Query) -> bool {
     match query {
