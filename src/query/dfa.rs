@@ -8,6 +8,11 @@ determinized via the [subset construction](https://en.wikipedia.org/wiki/Powerse
 to yield a deterministic finite automaton that can be simulated directly against
 an input JSON document AST.
 
+Several queries can be compiled into one DFA with
+[`QueryDFABuilder::build_many`]. Its accepting states remember which of the
+queries accept there, so one walk of a document answers all of them, and
+[`QueryDFA::find_with_queries`] reports the queries that matched each value.
+
 ## Related Work
 
 For an example of production-ready implementation, the
@@ -26,9 +31,10 @@ use std::{
 use serde_json_borrow::Value;
 
 use crate::query::{
-    QueryNFA, QueryParseError,
+    QueryParseError,
     ast::Query,
     common::{JSONPointer, PathType, TransitionLabel},
+    nfa::QueryNFASet,
 };
 
 /// Default cap on DFA states used by [`QueryDFA::new`] and the builder.
@@ -191,6 +197,30 @@ pub struct QueryDFA {
 
     /// Whether fields are case-sensitive.
     pub case_insensitive: bool,
+
+    /// The number of queries compiled into the DFA: 1 for [`QueryDFA::new`]
+    /// and [`QueryDFABuilder::build`], the length of the list for
+    /// [`QueryDFABuilder::build_many`].
+    pub num_queries: usize,
+
+    /// `accepting_queries`\[state\] = ascending indices of the queries that
+    /// accept in `state`; empty for states that do not accept. Left empty
+    /// for a DFA built from one query, where they are always `[0]`.
+    accepting_queries: Vec<Vec<usize>>,
+}
+
+/// A value matched by a [`QueryDFA`], with the queries that matched it.
+///
+/// Returned by [`QueryDFA::find_with_queries`]. The query indices borrow from
+/// the DFA, so they cost no allocation per match.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct QueryMatch<'a, 'q> {
+    /// Path to, and reference of, the matched value.
+    pub pointer: JSONPointer<'a>,
+
+    /// Ascending indices of the queries that matched the value, in the order
+    /// they were given to [`QueryDFABuilder::build_many`]. Never empty.
+    pub queries: &'q [usize],
 }
 
 impl Display for QueryDFA {
@@ -338,10 +368,89 @@ impl QueryDFABuilder {
         &self,
         query: &Query,
     ) -> Result<QueryDFA, StateLimitExceeded> {
+        self.build_many_from_queries(std::slice::from_ref(query))
+    }
+
+    /// Parses every query and compiles them into one DFA with this builder's
+    /// options, so that one walk of a document runs all of them.
+    ///
+    /// The DFA finds every value that at least one of the queries matches,
+    /// once, and [`QueryDFA::find_with_queries`] tells which queries matched
+    /// it. A query's index in `queries` is its index in
+    /// [`QueryMatch::queries`]. An empty list gives a DFA that matches
+    /// nothing. The state budget applies to the combined DFA.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`QueryCompileError::Parse`] for the first query that is not
+    /// valid query syntax and [`QueryCompileError::StateLimit`] if
+    /// determinization would exceed the state budget.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use jsongrep::{Value, query::QueryDFA};
+    ///
+    /// let json: Value =
+    ///     serde_json::from_str(r#"{"users": [{"name": "Ada", "age": 36}]}"#)
+    ///         .unwrap();
+    /// let dfa = QueryDFA::builder()
+    ///     .build_many(&["users[*].name", "users[*].*", "nowhere"])
+    ///     .unwrap();
+    ///
+    /// let matches = dfa.find_with_queries(&json);
+    /// assert_eq!(matches.len(), 2);
+    /// // The name is matched by the first and the second query,
+    /// assert_eq!(matches[0].pointer.value.to_string(), r#""Ada""#);
+    /// assert_eq!(matches[0].queries, [0, 1]);
+    /// // and the age only by the second one.
+    /// assert_eq!(matches[1].pointer.value.to_string(), "36");
+    /// assert_eq!(matches[1].queries, [1]);
+    /// ```
+    pub fn build_many<S: AsRef<str>>(
+        &self,
+        queries: &[S],
+    ) -> Result<QueryDFA, QueryCompileError> {
+        let queries = queries
+            .iter()
+            .map(|query| query.as_ref().parse())
+            .collect::<Result<Vec<Query>, _>>()?;
+        Ok(self.build_many_from_queries(&queries)?)
+    }
+
+    /// Compiles already parsed or programmatically built queries into one
+    /// DFA with this builder's options; see [`QueryDFABuilder::build_many`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`StateLimitExceeded`] if determinization would exceed the
+    /// state budget.
+    ///
+    /// # Panics
+    ///
+    /// Panics if a query contains [`Query::Regex`]; see
+    /// [`QueryDFABuilder::build_from_query`].
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use jsongrep::query::{Query, QueryDFA};
+    ///
+    /// let queries = [
+    ///     Query::Field("a".to_string()),
+    ///     Query::Field("b".to_string()),
+    /// ];
+    /// let dfa = QueryDFA::builder().build_many_from_queries(&queries).unwrap();
+    /// assert_eq!(dfa.num_queries, 2);
+    /// ```
+    pub fn build_many_from_queries(
+        &self,
+        queries: &[Query],
+    ) -> Result<QueryDFA, StateLimitExceeded> {
         let mut builder = DFABuilder::new();
         builder.case_insensitive = self.ignore_case;
         builder.max_states = self.max_states;
-        builder.build_dfa(query)
+        builder.build_dfa(queries)
     }
 }
 
@@ -440,6 +549,86 @@ impl QueryDFA {
         results
     }
 
+    /// Like [`QueryDFA::find`], but each match also holds the indices of the
+    /// queries that matched it.
+    ///
+    /// This is for DFAs built from several queries with
+    /// [`QueryDFABuilder::build_many`]. Each matched value is reported once,
+    /// in document order, whichever queries matched it. For a DFA built from
+    /// one query, every match holds `[0]`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use jsongrep::{Value, query::QueryDFA};
+    ///
+    /// let json: Value =
+    ///     serde_json::from_str(r#"{"error": "disk", "warn": "slow"}"#).unwrap();
+    /// let dfa = QueryDFA::builder().build_many(&["error", "warn"]).unwrap();
+    ///
+    /// let mut counts = [0; 2];
+    /// for m in dfa.find_with_queries(&json) {
+    ///     for &query in m.queries {
+    ///         counts[query] += 1;
+    ///     }
+    /// }
+    /// assert_eq!(counts, [1, 1]);
+    /// ```
+    #[must_use]
+    pub fn find_with_queries<'a>(
+        &self,
+        json: &'a Value<'a>,
+    ) -> Vec<QueryMatch<'a, '_>> {
+        self.find_with_queries_limited(json, usize::MAX)
+    }
+
+    /// Like [`QueryDFA::find_with_queries`], but returns at most `limit`
+    /// matches and stops walking the document once it has them. A value
+    /// matched by several queries counts once towards `limit`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use jsongrep::{Value, query::QueryDFA};
+    ///
+    /// let json: Value = serde_json::from_str(r#"{"a": 1, "b": 2}"#).unwrap();
+    /// let dfa = QueryDFA::builder().build_many(&["a", "*"]).unwrap();
+    ///
+    /// let matches = dfa.find_with_queries_limited(&json, 1);
+    /// assert_eq!(matches.len(), 1);
+    /// assert_eq!(matches[0].queries, [0, 1]);
+    /// ```
+    #[must_use]
+    pub fn find_with_queries_limited<'a>(
+        &self,
+        json: &'a Value<'a>,
+        limit: usize,
+    ) -> Vec<QueryMatch<'a, '_>> {
+        if limit == 0 {
+            return Vec::new();
+        }
+        let mut results = Vec::new();
+        let mut path = Vec::new();
+        let _: ControlFlow<()> = DFAQueryEngine::traverse_json(
+            self,
+            self.start_state,
+            &mut path,
+            json,
+            &mut |state, pointer| {
+                results.push(QueryMatch {
+                    pointer,
+                    queries: self.accepting_queries(state),
+                });
+                if results.len() >= limit {
+                    ControlFlow::Break(())
+                } else {
+                    ControlFlow::Continue(())
+                }
+            },
+        );
+        results
+    }
+
     /// Execute this compiled query against `json` as if it were element
     /// `index` of a top-level array, invoking `visit` for each match in
     /// document order with a path that starts at `[index]`.
@@ -501,7 +690,11 @@ impl QueryDFA {
         path.clear();
         path.push(PathType::Index(index));
         let flow = DFAQueryEngine::traverse_json(
-            self, state, &mut path, json, &mut visit,
+            self,
+            state,
+            &mut path,
+            json,
+            &mut |_, pointer| visit(pointer),
         );
         PATH.set(path);
         flow
@@ -511,6 +704,17 @@ impl QueryDFA {
     #[must_use]
     pub fn is_accepting_state(&self, state: usize) -> bool {
         state < self.num_states && self.is_accepting[state]
+    }
+
+    /// The queries, ascending, that accept in a given state; empty if the
+    /// state does not accept or does not exist.
+    #[must_use]
+    pub fn accepting_queries(&self, state: usize) -> &[usize] {
+        if self.num_queries == 1 {
+            if self.is_accepting_state(state) { &[0] } else { &[] }
+        } else {
+            self.accepting_queries.get(state).map_or(&[], Vec::as_slice)
+        }
     }
 
     /// Get the symbol index for a field name. When the DFA was built with
@@ -715,7 +919,7 @@ impl DFABuilder {
     /// the subset-construction inner loop: determinization then only walks
     /// the actual transitions of member NFA states instead of re-matching
     /// every label against every symbol for every DFA state.
-    fn label_to_symbols(&self, nfa: &QueryNFA) -> Vec<Vec<usize>> {
+    fn label_to_symbols(&self, nfa: &QueryNFASet) -> Vec<Vec<usize>> {
         nfa.pos_to_label
             .iter()
             .map(|label| match label {
@@ -788,7 +992,7 @@ impl DFABuilder {
     /// hashing and set operations cheap.
     fn determinize_nfa(
         &mut self,
-        nfa: &QueryNFA,
+        nfa: &QueryNFASet,
     ) -> Result<QueryDFA, StateLimitExceeded> {
         let blocks = nfa.num_states.div_ceil(64);
         let alphabet_len = self.alphabet.len();
@@ -812,14 +1016,24 @@ impl DFABuilder {
         // Accepting states bitmap for the DFA
         let mut is_accepting: Vec<bool> = Vec::new();
 
-        // Initialize with the start state (NFA start state)
+        // Queries accepting in each DFA state, only kept for several queries
+        let several = nfa.start_states.len() > 1;
+        let mut accepting_queries: Vec<Vec<usize>> = Vec::new();
+
+        // Initialize with the start state (the start states of every query's
+        // NFA)
         let mut start_set = vec![0u64; blocks];
-        start_set[nfa.start_state / 64] |= 1 << (nfa.start_state % 64);
+        for &start in &nfa.start_states {
+            start_set[start / 64] |= 1 << (start % 64);
+        }
+        is_accepting.push(nfa.accepts(&start_set));
+        if several {
+            accepting_queries.push(nfa.accepting_queries(&start_set));
+        }
         nfa_states_to_dfa_state.insert(start_set.clone(), 0);
         dfa_states.push(start_set);
         work_queue.push_back(0);
         transitions.push(vec![None; alphabet_len]);
-        is_accepting.push(nfa.is_accepting[nfa.start_state]);
 
         // Process each DFA state
         while let Some(current_dfa_state) = work_queue.pop_front() {
@@ -862,20 +1076,18 @@ impl DFABuilder {
                     dfa_state
                 } else {
                     // New DFA state: accepting if any member NFA state is
-                    // accepting.
+                    // accepting, for the queries those states belong to.
                     let new_dfa_state = dfa_states.len();
                     if new_dfa_state >= self.max_states {
                         return Err(StateLimitExceeded {
                             limit: self.max_states,
                         });
                     }
-                    is_accepting.push(nfa.is_accepting.iter().enumerate().any(
-                        |(i, &accepting)| {
-                            accepting
-                                && next_nfa_states[i / 64] & (1 << (i % 64))
-                                    != 0
-                        },
-                    ));
+                    is_accepting.push(nfa.accepts(&next_nfa_states));
+                    if several {
+                        accepting_queries
+                            .push(nfa.accepting_queries(&next_nfa_states));
+                    }
                     dfa_states.push(next_nfa_states.clone());
                     nfa_states_to_dfa_state
                         .insert(next_nfa_states, new_dfa_state);
@@ -900,19 +1112,21 @@ impl DFABuilder {
             key_to_key_id: std::mem::take(&mut self.key_to_key_id),
             range_to_range_id: std::mem::take(&mut self.range_to_range_id),
             case_insensitive: self.case_insensitive,
+            num_queries: nfa.start_states.len(),
+            accepting_queries,
         })
     }
 
-    /// Builds a deterministic finite automaton from a query.
+    /// Builds a deterministic finite automaton from one or more queries.
     ///
-    /// First, all the symbols from the query are extracted to obtain a
+    /// First, all the symbols from the queries are extracted to obtain a
     /// finite alphabet. Then, potentially overlapping symbols like ranges are
-    /// made disjoint. After this, the DFA is constructed first by turning the
-    /// query into an epsilon-free NFA via the Glushkov construction, and then
-    /// determinized to obtain the final DFA.
+    /// made disjoint. After this, the DFA is constructed first by turning
+    /// each query into an epsilon-free NFA via the Glushkov construction, and
+    /// then determinizing those NFAs together to obtain the final DFA.
     fn build_dfa(
         &mut self,
-        query: &Query,
+        queries: &[Query],
     ) -> Result<QueryDFA, StateLimitExceeded> {
         // Every DFA has at least the start state, so a zero budget can
         // never be honored (this also covers the empty-query fast path
@@ -922,7 +1136,7 @@ impl DFABuilder {
         }
 
         // Handle empty query case: match root (identity)
-        if let Query::Sequence(steps) = query
+        if let [Query::Sequence(steps)] = queries
             && steps.is_empty()
         {
             return Ok(QueryDFA {
@@ -934,17 +1148,21 @@ impl DFABuilder {
                 key_to_key_id: HashMap::new(),
                 range_to_range_id: vec![],
                 case_insensitive: false,
+                num_queries: 1,
+                accepting_queries: vec![],
             });
         }
 
         // Extract symbols to obtain finite alphabet
-        self.extract_symbols(query);
+        for query in queries {
+            self.extract_symbols(query);
+        }
 
         // Make overlapping ranges disjoint
         self.finalize_ranges();
 
-        // Create epsilon-free NFA via Glushkov construction
-        let nfa = QueryNFA::from_query(query);
+        // Create epsilon-free NFAs via Glushkov construction
+        let nfa = QueryNFASet::from_queries(queries);
 
         // Determinize the NFA to achieve the DFA
         self.determinize_nfa(&nfa)
@@ -958,7 +1176,7 @@ pub struct DFAQueryEngine;
 
 impl DFAQueryEngine {
     /// Performs a depth-first search over the JSON document AST, invoking the
-    /// visitor for each match. The visitor returns [`ControlFlow::Break`] to
+    /// visitor with the accepting DFA state and each match. The visitor returns [`ControlFlow::Break`] to
     /// stop the traversal early (e.g. after enough matches have been seen);
     /// the break propagates straight up through the recursion, so an early
     /// stop costs no further document work.
@@ -970,14 +1188,17 @@ impl DFAQueryEngine {
         visit: &mut F,
     ) -> ControlFlow<B>
     where
-        F: FnMut(JSONPointer<'a>) -> ControlFlow<B>,
+        F: FnMut(usize, JSONPointer<'a>) -> ControlFlow<B>,
     {
         // Check if current state is accepting
         if dfa.is_accepting_state(current_state) {
-            visit(JSONPointer {
-                path: path.clone(), // clone path only for result
-                value,
-            })?;
+            visit(
+                current_state,
+                JSONPointer {
+                    path: path.clone(), // clone path only for result
+                    value,
+                },
+            )?;
         }
 
         match value {
@@ -1089,7 +1310,13 @@ impl DFAQueryEngine {
         F: FnMut(JSONPointer<'a>) -> ControlFlow<B>,
     {
         let mut path = Vec::new();
-        Self::traverse_json(dfa, dfa.start_state, &mut path, json, &mut f)
+        Self::traverse_json(
+            dfa,
+            dfa.start_state,
+            &mut path,
+            json,
+            &mut |_, pointer| f(pointer),
+        )
     }
 }
 
