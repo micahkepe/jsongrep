@@ -21,6 +21,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `QueryDFA::num_states` returns the number of DFA states, and
   `QueryDFA::matches_root` tells whether the query matches the document root.
+- `QueryDFABuilder::build_many` compiles several queries into one `QueryDFA`, so
+  one walk of a document runs all of them. `QueryDFA::find_with_queries` reports
+  each matched value once, as a `QueryMatch` with the indices of the queries
+  that matched it.
 
 ## [0.11.0] - 2026-12-12
 
