@@ -341,7 +341,7 @@ jg -f msgpack 'name' data.bin
 All format dependencies are included by default. To build without them:
 
 ```bash
-cargo install jsongrep --no-default-features
+cargo install jsongrep --no-default-features --features cli
 ```
 
 ## CLI Usage
@@ -511,8 +511,11 @@ Add to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-jsongrep = "0.10.0"
+jsongrep = { version = "0.11.0", default-features = false }
 ```
+
+The default features build the `jg` binary (`cli`) and its input formats, so
+turning them off keeps the library to its own dependencies.
 
 Query with a one-liner:
 
@@ -586,4 +589,4 @@ See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 
-MIT - see [LICENSE.md](LICENSE.md).
+MIT - see [LICENSE](LICENSE).
