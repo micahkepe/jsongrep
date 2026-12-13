@@ -25,7 +25,9 @@ exclude = [
   "rustfmt.toml",
   "flake.nix",
   "flake.lock",
-  ".envrc"
+  ".envrc",
+  "rust-toolchain.toml",
+  "rust-analyzer.toml"
 ]
 
 [dependencies]
