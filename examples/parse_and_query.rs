@@ -7,11 +7,12 @@
 //! cargo run --example parse_and_query
 //! ```
 
+use std::io::{self, BufWriter, Write};
+
 use jsongrep::{
     Value,
     query::{JSONPointer, Query, QueryDFA},
 };
-use std::io::{self, BufWriter, Write};
 
 /// Writes each match as its dotted path followed by its value as JSON.
 fn print_matches<W: Write>(

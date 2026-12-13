@@ -1,6 +1,7 @@
 //! Integration test suite for `jsongrep` CLI.
-use assert_cmd::Command;
 use std::io::Write as _;
+
+use assert_cmd::Command;
 
 /// Path to the `simple.json` file.
 const SIMPLE_JSON_FILEPATH: &str = "tests/data/simple/simple.json";
@@ -54,9 +55,10 @@ fn temp_file_with(suffix: &str, data: &[u8]) -> tempfile::NamedTempFile {
 mod tests {
     use std::{collections::HashSet, fs, path::PathBuf};
 
-    use super::*;
     use serde_json::Value;
     use tempfile::TempDir;
+
+    use super::*;
 
     #[test]
     fn nonexistent_field_simple_query() {
@@ -1004,8 +1006,7 @@ mod tests {
         std::process::ChildStdin,
         std::sync::mpsc::Receiver<String>,
     ) {
-        use std::io::BufRead as _;
-        use std::process::Stdio;
+        use std::{io::BufRead as _, process::Stdio};
 
         let mut child =
             std::process::Command::new(assert_cmd::cargo::cargo_bin("jg"))

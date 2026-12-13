@@ -16,13 +16,14 @@ crate provides NFA and DFA implementations for regular expressions using
 Thompson's construction and other techniques such as a Pike VM.
 */
 use core::cmp::Ordering;
-use serde_json_borrow::Value;
 use std::{
     collections::{HashMap, VecDeque},
     fmt::Display,
     ops::ControlFlow,
     rc::Rc,
 };
+
+use serde_json_borrow::Value;
 
 use crate::query::{
     QueryNFA, QueryParseError,
@@ -1094,12 +1095,12 @@ impl DFAQueryEngine {
 
 #[cfg(test)]
 mod tests {
-    use anyhow::Context;
     use std::borrow::Cow;
 
+    use anyhow::Context;
+
     use super::*;
-    use crate::query::QueryBuilder;
-    use crate::query::common::JSONPointer;
+    use crate::query::{QueryBuilder, common::JSONPointer};
 
     /// Compiles `query` without a state budget.
     fn compile(query: &Query) -> QueryDFA {

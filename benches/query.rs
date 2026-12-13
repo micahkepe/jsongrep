@@ -6,13 +6,12 @@
 //! - `query_search` -- Search time with pre-compiled queries + pre-parsed docs
 //! - `end_to_end` -- Full pipeline (parse + compile + search)
 
+use std::hint::black_box;
+
 use criterion::{
     BatchSize, BenchmarkId, Criterion, criterion_group, criterion_main,
 };
-use std::hint::black_box;
-
-use jsongrep::query::parser::parse_query;
-use jsongrep::query::{DFAQueryEngine, QueryDFA};
+use jsongrep::query::{DFAQueryEngine, QueryDFA, parser::parse_query};
 
 // === Test data (embedded at compile time -- no disk I/O variance) ===
 

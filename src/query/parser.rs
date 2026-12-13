@@ -45,9 +45,9 @@ assert!(matches!(result, Err(QueryParseError::UnexpectedToken(_))));
 
 */
 
+use std::{error::Error, fmt};
+
 use pest::Parser;
-use std::error::Error;
-use std::fmt;
 
 use crate::query::Query;
 

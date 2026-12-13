@@ -5,9 +5,10 @@ This module contains shared types used in the JSON query engine, including
 the JSON pointer and path types. Additionally, this module defines the
 predicate definitions for JSON automaton.
 */
+use std::rc::Rc;
+
 use serde::Serialize;
 use serde_json_borrow::Value;
-use std::rc::Rc;
 
 /// A JSON pointer that points to a value in a JSON document.
 #[derive(PartialEq, Eq, Debug, Clone)]

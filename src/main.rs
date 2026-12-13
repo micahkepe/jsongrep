@@ -4,8 +4,9 @@ Main binary for jsongrep.
 
 mod cli;
 
-use clap::Parser as _;
 use std::process::ExitCode;
+
+use clap::Parser as _;
 
 /// Entry point for main binary.
 ///

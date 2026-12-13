@@ -2,10 +2,12 @@
 //! decoded from any supported format into a [`Value`], and JSONL streamed
 //! one line at a time.
 
-use std::fs::OpenOptions;
-use std::io::{self, BufRead, IsTerminal as _, Read, Write};
-use std::ops::ControlFlow;
-use std::path::PathBuf;
+use std::{
+    fs::OpenOptions,
+    io::{self, BufRead, IsTerminal as _, Read, Write},
+    ops::ControlFlow,
+    path::PathBuf,
+};
 
 use anyhow::{Context as _, Result};
 use jsongrep::query::{JSONPointer, QueryDFA};
@@ -388,8 +390,9 @@ fn read_line<R: BufRead, W: Write>(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use std::io::BufReader;
+
+    use super::*;
 
     const JSONL: &str = concat!(
         "{\"id\": 1, \"tags\": [\"a\", \"b\"], \"user\": {\"id\": 10}}\n",
@@ -528,8 +531,7 @@ mod tests {
 
     #[test]
     fn jsonl_matches_flush_output_before_waiting_on_partial_line() {
-        use std::cell::RefCell;
-        use std::rc::Rc;
+        use std::{cell::RefCell, rc::Rc};
 
         /// Logs what happens to the input and the output, in order.
         type Log = Rc<RefCell<Vec<&'static str>>>;

@@ -12,8 +12,9 @@
   Commits](https://www.conventionalcommits.org/en/v1.0.0/).
 - Public items have `///` doc comments.
 - Tests are small, focused, and named after the scenario they cover.
-- `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, and `cargo
-test` pass.
+- `cargo +nightly fmt --check` (`rustfmt.toml` uses nightly-only options; `just
+  fmt` formats), `cargo clippy --all-targets -- -D warnings`, and `cargo test`
+  pass.
 - User-facing changes are noted in `CHANGELOG.md` under `[Unreleased]`.
 
 ## Communication

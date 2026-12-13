@@ -112,7 +112,6 @@ You can try queries interactively in the [playground](https://micahkepe.com/json
 pub mod query;
 
 pub use query::dfa::grep;
-
 /// Re-export [`serde_json_borrow::Value`] so downstream users don't need to
 /// depend on `serde_json_borrow` directly.
 pub use serde_json_borrow::Value;

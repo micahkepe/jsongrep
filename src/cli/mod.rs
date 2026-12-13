@@ -12,10 +12,9 @@ mod search;
 use std::io::{BufWriter, IsTerminal as _, Write, stdout};
 
 use anyhow::{Context as _, Result};
-use jsongrep::query::{Query, QueryDFA};
-
 pub use args::Args;
 use args::Mode;
+use jsongrep::query::{Query, QueryDFA};
 use output::WriteOptions;
 use search::{Labels, Searcher};
 
