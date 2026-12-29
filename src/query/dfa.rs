@@ -26,9 +26,10 @@ use std::{
 use serde_json_borrow::Value;
 
 use crate::query::{
-    QueryNFA, QueryParseError,
+    QueryParseError,
     ast::Query,
     common::{JSONPointer, PathType, TransitionLabel},
+    nfa::QueryNFA,
 };
 
 /// Default cap on DFA states used by [`QueryDFA::new`] and the builder.
@@ -153,19 +154,19 @@ impl From<StateLimitExceeded> for QueryCompileError {
 #[derive(Debug)]
 pub struct QueryDFA {
     /// The number of states in the DFA.
-    pub num_states: usize,
+    num_states: usize,
 
     /// The starting state of the DFA.
-    pub start_state: usize,
+    start_state: usize,
 
     /// Bitmap of accepting states.
-    pub is_accepting: Vec<bool>,
+    is_accepting: Vec<bool>,
 
     /// Transition table: transitions\[state\]\[`symbol_index`\] -> Option<`next_state`>.
-    pub transitions: Vec<Vec<Option<usize>>>,
+    transitions: Vec<Vec<Option<usize>>>,
 
     /// The finite alphabet gathered from the input query.
-    pub alphabet: Vec<TransitionLabel>,
+    alphabet: Vec<TransitionLabel>,
 
     /// Mapping of field names to symbol indices in alphabet. Keyed by
     /// `String` so that lookups can be performed directly with a `&str`
@@ -173,7 +174,7 @@ pub struct QueryDFA {
     /// traversing that was not found from symbol extraction phase of the
     /// query AST is lumped together with all "other" keys, which
     /// corresponds to key ID `0`.
-    pub key_to_key_id: HashMap<String, usize>,
+    key_to_key_id: HashMap<String, usize>,
 
     /// Maps non-overlapping ranges of array indices to their corresponding
     /// symbol IDs in the DFA's alphabet.
@@ -187,10 +188,10 @@ pub struct QueryDFA {
     /// Individual index accesses (e.g., `Query::Index`) are represented as
     /// single-element ranges `[i, i+1)`. Used by `get_index_symbol_id` to
     /// resolve array indices to symbol IDs during DFA traversal.
-    pub range_to_range_id: Vec<(std::ops::Range<usize>, usize)>,
+    range_to_range_id: Vec<(std::ops::Range<usize>, usize)>,
 
     /// Whether fields are case-sensitive.
-    pub case_insensitive: bool,
+    case_insensitive: bool,
 }
 
 impl Display for QueryDFA {
@@ -332,7 +333,7 @@ impl QueryDFABuilder {
     ///
     /// let query = Query::Field("name".to_string());
     /// let dfa = QueryDFA::builder().build_from_query(&query).unwrap();
-    /// assert!(dfa.num_states > 0);
+    /// assert!(dfa.num_states() > 0);
     /// ```
     pub fn build_from_query(
         &self,
@@ -377,6 +378,38 @@ impl QueryDFA {
     /// [`Query`].
     pub fn builder() -> QueryDFABuilder {
         QueryDFABuilder::new()
+    }
+
+    /// The number of states in the DFA, which is what the builder's
+    /// [`max_states`](QueryDFABuilder::max_states) budget limits.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use jsongrep::query::QueryDFA;
+    ///
+    /// let dfa = QueryDFA::new("a.b").unwrap();
+    /// assert!(dfa.num_states() > 0);
+    /// ```
+    #[must_use]
+    pub const fn num_states(&self) -> usize {
+        self.num_states
+    }
+
+    /// Whether the query matches the document root itself, as `""` and
+    /// `**` do.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use jsongrep::query::QueryDFA;
+    ///
+    /// assert!(QueryDFA::new("").unwrap().matches_root());
+    /// assert!(!QueryDFA::new("a").unwrap().matches_root());
+    /// ```
+    #[must_use]
+    pub fn matches_root(&self) -> bool {
+        self.is_accepting_state(self.start_state)
     }
 
     /// Execute this compiled query against a JSON document, returning all
@@ -509,7 +542,7 @@ impl QueryDFA {
 
     /// Check if a given state is accepting/final.
     #[must_use]
-    pub fn is_accepting_state(&self, state: usize) -> bool {
+    pub(crate) fn is_accepting_state(&self, state: usize) -> bool {
         state < self.num_states && self.is_accepting[state]
     }
 
@@ -523,7 +556,7 @@ impl QueryDFA {
     /// contains ASCII uppercase or any non-ASCII character (for pure
     /// lowercase-ASCII keys, lowercasing is a guaranteed no-op).
     #[must_use]
-    pub fn get_field_symbol_id(&self, field: &str) -> usize {
+    pub(crate) fn get_field_symbol_id(&self, field: &str) -> usize {
         let id = if self.case_insensitive
             && !field.bytes().all(|b| b.is_ascii() && !b.is_ascii_uppercase())
         {
@@ -539,7 +572,7 @@ impl QueryDFA {
     /// Get the symbol index for an array index by performing a binary search
     /// over the sorted vector of all range entries.
     #[must_use]
-    pub fn get_index_symbol_id(&self, index: usize) -> Option<usize> {
+    pub(crate) fn get_index_symbol_id(&self, index: usize) -> Option<usize> {
         // Perform a binary search to find the range that contains the index,
         // if any. If the index is not found, return the "other" symbol.
         self.range_to_range_id
@@ -557,7 +590,11 @@ impl QueryDFA {
 
     /// Get the next state given current state and symbol.
     #[must_use]
-    pub fn transition(&self, state: usize, symbol_id: usize) -> Option<usize> {
+    pub(crate) fn transition(
+        &self,
+        state: usize,
+        symbol_id: usize,
+    ) -> Option<usize> {
         if state < self.num_states && symbol_id < self.alphabet.len() {
             self.transitions[state][symbol_id]
         } else {
@@ -954,7 +991,7 @@ impl DFABuilder {
 /// A query engine that uses a DFA to find matches in a JSON document based on
 /// the provided query.
 #[derive(Debug)]
-pub struct DFAQueryEngine;
+pub(crate) struct DFAQueryEngine;
 
 impl DFAQueryEngine {
     /// Performs a depth-first search over the JSON document AST, invoking the
@@ -1061,7 +1098,7 @@ impl DFAQueryEngine {
     /// This is useful when the same query is applied to multiple documents,
     /// as it avoids re-compiling the DFA on each call.
     #[must_use]
-    pub fn find_with_dfa<'a>(
+    pub(crate) fn find_with_dfa<'a>(
         json: &'a Value<'a>,
         dfa: &QueryDFA,
     ) -> Vec<JSONPointer<'a>> {

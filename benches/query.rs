@@ -11,7 +11,7 @@ use std::hint::black_box;
 use criterion::{
     BatchSize, BenchmarkId, Criterion, criterion_group, criterion_main,
 };
-use jsongrep::query::{DFAQueryEngine, QueryDFA, parser::parse_query};
+use jsongrep::query::{QueryDFA, parser::parse_query};
 
 // === Test data (embedded at compile time -- no disk I/O variance) ===
 
@@ -308,7 +308,6 @@ fn bench_query_compile(c: &mut Criterion) {
 // Group 3: query_search -- Search with pre-compiled queries + pre-parsed docs
 // ==========================================================================
 
-#[expect(clippy::too_many_lines, reason = "Solely for benchmarking.")]
 fn bench_query_search(c: &mut Criterion) {
     let queries = all_queries();
 
@@ -350,12 +349,7 @@ fn bench_query_search(c: &mut Criterion) {
                     BenchmarkId::new("jsongrep", q.name),
                     &(),
                     |b, ()| {
-                        b.iter(|| {
-                            black_box(DFAQueryEngine::find_with_dfa(
-                                &borrow_doc,
-                                &dfa,
-                            ))
-                        });
+                        b.iter(|| black_box(dfa.find(&borrow_doc)));
                     },
                 );
             }
@@ -472,7 +466,7 @@ fn bench_end_to_end(c: &mut Criterion) {
                             .unbounded()
                             .build_from_query(&query)
                             .unwrap();
-                        let results = DFAQueryEngine::find_with_dfa(&doc, &dfa);
+                        let results = dfa.find(&doc);
                         black_box(results.len())
                     });
                 },
