@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking:** the automaton internals are no longer public. The fields of
+  `QueryDFA` are private, `is_accepting_state`, `transition`,
+  `get_field_symbol_id`, `get_index_symbol_id` and `DFAQueryEngine` are
+  crate-private, and `QueryNFA` and the Glushkov helpers (`contains_empty_word`,
+  `compute_first_set`, `compute_last_set`, `compute_follows_set`) are no longer
+  re-exported from `jsongrep::query`. Use `QueryDFA::find` instead of
+  `DFAQueryEngine::find_with_dfa`.
+
+### Added
+
+- `QueryDFA::num_states` returns the number of DFA states, and
+  `QueryDFA::matches_root` tells whether the query matches the document root.
+
 ## [0.11.0] - 2026-12-12
 
 ### Added

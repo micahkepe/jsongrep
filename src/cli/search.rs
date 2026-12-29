@@ -138,9 +138,7 @@ impl Searcher<'_> {
         let format = Format::detect(input.as_deref(), self.format);
         let mut input_report = InputReport { searcher: self, name, found: 0 };
 
-        if matches!(format, Format::Jsonl)
-            && !dfa.is_accepting_state(dfa.start_state)
-        {
+        if matches!(format, Format::Jsonl) && !dfa.matches_root() {
             let mut reader = open_buffered(input.as_deref())?;
             read::for_each_jsonl_match(&mut reader, dfa, out, |out, ptr| {
                 input_report.on_match(out, &ptr)

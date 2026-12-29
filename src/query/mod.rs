@@ -11,5 +11,4 @@ pub mod parser;
 pub use ast::*;
 pub use common::{JSONPointer, PathType};
 pub use dfa::*;
-pub use nfa::*;
 pub use parser::*;
